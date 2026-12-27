@@ -47,6 +47,46 @@ describe("readText", () => {
     expect(result.trades[0]!.costs).toBeCloseTo(0.8);
   });
 
+  const read = (text: string) => {
+    const result = readText(text);
+    if (result.kind !== "ready") throw new Error(result.kind);
+    return result;
+  };
+
+  it("takes a fee in Bitcoin off what was bought on the spot market", () => {
+    const { trades, notes } = read(`Date(UTC),Pair,Side,Price,Executed,Amount,Fee
+2026-02-03 10:00:00,BTCUSDT,BUY,90000,0.1BTC,9000USDT,0.0001BTC
+2026-02-03 11:00:00,BTCUSDT,SELL,91000,0.0999BTC,9090.9USDT,9.09USDT
+2026-02-10 10:00:00,BTCUSDT,BUY,80000,0.1BTC,8000USDT,0.0001BTC
+2026-02-10 11:00:00,BTCUSDT,SELL,79000,0.0999BTC,7892.1USDT,7.89USDT`);
+    // what came back minus what was paid: 9090.90 - 9.09 - 9000 and 7892.10 - 7.89 - 8000
+    expect(trades.map((t) => t.net.toFixed(2))).toEqual(["81.81", "-115.79"]);
+    expect(notes).toEqual([]);
+  });
+
+  it("counts what the exchange paid back as a gain, whatever sign it uses for fees", () => {
+    const file = (fees: number[]) =>
+      ["Date(UTC),Symbol,Side,Price,Quantity,Fee,Fee Coin", ...fees.map((fee, i) => `2026-02-03 1${i}:00:00,BTCUSDT,${i % 2 ? "SELL,110" : "BUY,100"},1,${fee},USDT`)].join("\n");
+    expect(read(file([0.5, 0.5, 0.5, -0.1])).trades.map((t) => t.costs)).toEqual([1, 0.4]);
+    expect(read(file([-0.5, -0.5, -0.5, 0.1])).trades.map((t) => t.costs)).toEqual([1, 0.4]);
+  });
+
+  it("reads American dates like the rest of their column", () => {
+    const { trades } = read("Symbol,Side,Open Time,Close Time,Profit\nES,buy,03/11/2026 10:00,03/11/2026 11:00,-$250.00\nES,buy,03/13/2026 10:00,03/13/2026 11:00,$100.00");
+    expect(trades.map((t) => [t.closedAt.toISOString().slice(0, 10), t.net])).toEqual([["2026-03-11", -250], ["2026-03-13", 100]]);
+  });
+
+  it("says so when nobody can know which number is the day", () => {
+    const { notes } = read("Symbol,Side,Open Time,Close Time,Profit\nES,buy,03/04/2026 10:00,03/04/2026 11:00,5");
+    expect(notes.join(" ")).toMatch(/read as the 3rd of April/);
+  });
+
+  it("skips a result that it cannot read instead of counting it as zero", () => {
+    const { trades, notes } = read("Symbol,Side,Open Time,Close Time,Profit\nES,buy,2026-02-03 10:00,2026-02-03 11:00,pending\nES,buy,2026-02-04 10:00,2026-02-04 11:00,5");
+    expect(trades).toHaveLength(1);
+    expect(notes.join(" ")).toMatch(/1 row without a usable trade skipped/);
+  });
+
   it("asks when it does not know the columns", () => {
     const result = readText("When,What,How much\n2026-02-03,BTC,12\n2026-02-04,BTC,-3");
     expect(result).toMatchObject({ kind: "needs-mapping", header: ["When", "What", "How much"] });

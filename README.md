@@ -67,6 +67,8 @@ src/ui         React components, charts are plain SVG
 A few things that took more thought than expected:
 
 - **Exchanges export fills, not trades.** One trade can be twelve partial fills, and a single sell can close a long and open a short. [`fills.ts`](src/import/fills.ts) puts them back together and splits the fee between the two.
+- **A file can begin in the middle of a position.** If its closing fill is taken for the start of a new trade, everything after it is turned around, and every win is a loss. The profit that the exchange has booked for it gives it away.
+- **`1,234` can be two numbers and `03/04/2026` two days.** A single cell does not say which, but the rest of its column nearly always does. If not even that helps, the app says how it read them. See [`csv.ts`](src/import/csv.ts).
 - **MetaTrader translates its reports.** Column names depend on the language of the terminal, so [`mt5.ts`](src/import/mt5.ts) recognises rows by their shape instead.
 - **Two findings can be the same trades.** Whoever jumps back in after a loss often does it with double size. The app shows the costlier one and folds the other away, so nothing is counted twice.
 

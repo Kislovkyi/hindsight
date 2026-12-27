@@ -50,4 +50,25 @@ describe("tradesFromFills", () => {
     const fills = [fill("buy", 1, 100), fill("sell", 1, 105)];
     expect(tradesFromFills(fills.reverse()).trades[0]).toMatchObject({ side: "long", net: 5 });
   });
+
+  it("does not turn everything around when the file begins in the middle of a position", () => {
+    // the first one closes a long from before, the exchange booked a profit for it
+    const fills = [fill("sell", 1, 110, { realized: 10 }), fill("buy", 1, 100, { realized: 0 }), fill("sell", 1, 104, { realized: 4 })];
+    const { trades, openedBefore } = tradesFromFills(fills);
+    expect(openedBefore).toBe(1);
+    expect(trades.map((t) => [t.side, t.net])).toEqual([["long", 4]]);
+  });
+
+  it("cannot sell on the spot market what has not been bought", () => {
+    const { trades, openedBefore } = tradesFromFills([fill("sell", 1, 110), fill("buy", 1, 100), fill("sell", 0.9995, 104)], { spot: true });
+    expect(openedBefore).toBe(1);
+    expect(trades).toHaveLength(1);
+    expect(trades[0]).toMatchObject({ side: "long", entry: 100, exit: 104 });
+  });
+
+  it("keeps the order of the file for fills of the same second", () => {
+    const time = new Date(Date.UTC(2026, 0, 6));
+    const newestFirst = [fill("sell", 1, 105, { time: new Date(+time + 5000) }), fill("sell", 1, 110, { time }), fill("buy", 2, 100, { time })];
+    expect(tradesFromFills(newestFirst).trades).toMatchObject([{ side: "long", net: 15 }]);
+  });
 });
