@@ -2,10 +2,12 @@
 
 Drop in your trading history and see which habits cost you money, and which only look that way.
 
-<picture>
-  <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/cover.png">
-  <img src="docs/images/cover.webp" alt="An invented trader lost 517 USDT on 649 trades. A second line shows a gain of 1,429 without two habits." width="100%">
-</picture>
+<a href="https://kislovkyi.github.io/hindsight/#example"><picture>
+  <source media="(prefers-reduced-motion: reduce) and (prefers-color-scheme: dark)" srcset="docs/images/cover-dark.png">
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/cover-light.png">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/cover-dark.webp">
+  <img src="docs/images/cover-light.webp" alt="An invented trader lost 517 USDT on 649 trades. A second line shows a gain of 1,429 without two habits." width="100%">
+</picture></a>
 
 **[Try it in your browser](https://kislovkyi.github.io/hindsight/)** or look at [an invented trader](https://kislovkyi.github.io/hindsight/#example).
 
