@@ -3,6 +3,9 @@ import type { Fill, Trade } from "../trade.ts";
 /** Quantities are decimal strings turned into floats, so "flat" needs a tolerance. */
 const FLAT = 1e-9;
 
+/** What is left after selling everything on the spot market, because orders are rounded to a step. */
+const DUST = 0.001;
+
 type Position = {
   side: "long" | "short";
   openedAt: Date;
@@ -21,19 +24,31 @@ type Position = {
  * Turns executions into round trips. A trade starts when a position is opened from zero and
  * ends when it is back at zero, however many fills were in between. A fill that goes through
  * zero closes one trade and opens the next. Positions still open at the end are left out.
+ *
+ * A file can begin in the middle of a position. Its closing fill must not look like the start of a
+ * new trade, or everything after it is turned around: long becomes short and wins become losses.
+ * The exchange gives it away by booking a profit for it, and on the spot market by selling
+ * something that has never been bought.
  */
-export function tradesFromFills(fills: Fill[]): { trades: Trade[]; stillOpen: number } {
+export function tradesFromFills(fills: Fill[], { spot = false } = {}): { trades: Trade[]; stillOpen: number; openedBefore: number } {
   const trades: Trade[] = [];
+  let openedBefore = 0;
   const open = new Map<string, Position>();
-  const ordered = fills.map((fill, index) => ({ fill, index })).sort((a, b) => a.fill.time.getTime() - b.fill.time.getTime() || a.index - b.index);
+  // fills of the same second stay in the order of the file, which may have the newest on top
+  const newestFirst = fills.length > 1 && fills[0]!.time > fills.at(-1)!.time;
+  const ordered = (newestFirst ? fills.toReversed() : [...fills]).sort((a, b) => a.time.getTime() - b.time.getTime());
 
-  for (const { fill } of ordered) {
+  for (const fill of ordered) {
     let left = fill.quantity;
     let fee = fill.fee;
 
     while (left > FLAT) {
       const direction = fill.side === "buy" ? "long" : "short";
       let position = open.get(fill.symbol);
+      if (position?.side !== (direction === "long" ? "short" : "long") && ((spot && fill.side === "sell") || (fill.realized && left === fill.quantity))) {
+        openedBefore++;
+        break;
+      }
       if (!position) {
         position = {
           side: direction, openedAt: fill.time, size: 0, peak: 0, entryValue: 0, entryQuantity: 0,
@@ -64,14 +79,14 @@ export function tradesFromFills(fills: Fill[]): { trades: Trade[]; stillOpen: nu
       }
       left -= quantity;
 
-      if (position.size <= FLAT) {
+      if (position.size <= (spot ? DUST * position.peak : FLAT)) {
         trades.push(close(fill, position));
         open.delete(fill.symbol);
       }
     }
   }
 
-  return { trades, stillOpen: open.size };
+  return { trades, stillOpen: open.size, openedBefore };
 }
 
 function close(fill: Fill, p: Position): Trade {

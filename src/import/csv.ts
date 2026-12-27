@@ -37,28 +37,38 @@ function guessDelimiter(source: string): string {
   return [",", ";", "\t"].map((d) => ({ d, n: line.split(d).length })).sort((a, b) => b.n - a.n)[0]!.d;
 }
 
+export type DecimalMark = "." | ",";
+
 /**
- * Number from a cell. Understands "1 234.50", "1,234.50", "1.234,50", "0.95USDT" and "(12.5)".
+ * Whether a file writes 1.5 or 1,5. A single "1,234" can be both, so all numbers are asked: in
+ * "0,125", "1.234,50" and "12,5" the comma can only be a decimal mark.
+ */
+export function decimalMark(cells: Iterable<string>, otherwise: DecimalMark = "."): DecimalMark {
+  for (const cell of cells) {
+    const s = clean(cell).replace(/e.*/i, "");
+    if (/\..*\./.test(s)) return ","; // 1.234.567
+    if (/,.*,/.test(s)) return ".";
+    if (/^[+-]?(0|[\d.]*\.\d{3}),\d+$/.test(s) || /^[+-]?\d+,(\d{1,2}|\d{4,})$/.test(s)) return ",";
+    if (/^[+-]?(0|[\d,]*,\d{3})\.\d+$/.test(s) || /^[+-]?\d+\.(\d{1,2}|\d{4,})$/.test(s)) return ".";
+  }
+  return otherwise;
+}
+
+/** The number in a cell without signs for money, units and spaces, like "-1,234.50" in "-$1,234.50 USD". */
+function clean(raw: string): string {
+  const s = raw.replace(/[()\s\u00A0\u202F'’$€£¥₽₿]/g, "").replace(/−/g, "-").replace(/^([+-]?)[A-Z]{2,6}(?=[\d.,+-])/, "$1");
+  return /^[+-]?[\d.,]+(e[+-]?\d+)?/i.exec(s)?.[0] ?? "";
+}
+
+/**
+ * Number from a cell. Understands "1 234.50", "1,234.50", "1.234,50", "0.95USDT", "-$5" and "(12.5)".
  * Returns null when there is no number in it.
  */
-export function parseNumber(raw: string): number | null {
-  const negative = /^\(.*\)$/.test(raw.trim());
-  let s = raw.replace(/[()\s\u00A0\u202F']/g, "").replace(/−/g, "-");
-  s = /^[+-]?[\d.,]+(e[+-]?\d+)?/i.exec(s)?.[0] ?? "";
+export function parseNumber(raw: string, mark: DecimalMark = decimalMark([raw])): number | null {
+  const s = clean(raw);
   if (!/\d/.test(s)) return null;
-
-  const comma = s.lastIndexOf(",");
-  const dot = s.lastIndexOf(".");
-  if (comma > dot) {
-    // "1.234,50" or "12,5", but "1,234" and "1,234,567" are thousands
-    const thousands = dot < 0 && /^[+-]?\d{1,3}(,\d{3})+$/.test(s);
-    s = thousands ? s.replaceAll(",", "") : s.replaceAll(".", "").replace(",", ".");
-  } else {
-    s = s.replaceAll(",", "");
-  }
-
-  const value = Number(s);
-  return Number.isFinite(value) ? (negative ? -value : value) : null;
+  const value = Number(mark === "," ? s.replaceAll(".", "").replace(",", ".") : s.replaceAll(",", ""));
+  return Number.isFinite(value) ? (/^\(.*\)$/.test(raw.trim()) ? -value : value) : null;
 }
 
 /** The unit glued to a number, e.g. "USDT" in "0.95USDT". */
@@ -66,38 +76,69 @@ export function parseUnit(raw: string): string {
   return /[A-Z][A-Z0-9]*$/.exec(raw.trim())?.[0] ?? "";
 }
 
+export type DayOrder = "day first" | "month first";
+
+const LOCAL = /^(\d{1,2})([./-])(\d{1,2})\2(\d{4}|\d{2})(?!\d)/;
+
 /**
- * Time from a cell, read as UTC unless it carries its own offset. The day comes first in
- * "31/12/2026" and "31.12.2026", unless the numbers only make sense the American way.
+ * Whether a file writes 31/12/2026 or 12/31/2026. As long as no day is above 12 nobody can know,
+ * then am and pm speak for the American way.
  */
-export function parseTime(raw: string): Date | null {
+export function dayOrder(cells: Iterable<string>): { order: DayOrder; sure: boolean } {
+  let american = false;
+  let seen = false;
+  for (const cell of cells) {
+    const date = LOCAL.exec(cell.trim());
+    if (!date || isShortIso(date)) continue;
+    seen = true;
+    if (Number(date[1]) > 12) return { order: "day first", sure: true };
+    if (Number(date[3]) > 12) return { order: "month first", sure: true };
+    if (date[2] === ".") return { order: "day first", sure: true };
+    american ||= /\d\s*[ap]m/i.test(cell);
+  }
+  return { order: american ? "month first" : "day first", sure: !seen };
+}
+
+/** The exchanges like two-digit years in front: "26-12-22 14:03:11". */
+const isShortIso = (date: RegExpExecArray) => date[2] === "-" && date[4]!.length === 2;
+
+const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+
+/** Time from a cell, read as UTC unless it carries its own offset. */
+export function parseTime(raw: string, order: DayOrder = dayOrder([raw]).order): Date | null {
   const s = raw.trim();
-  if (/^\d{10}(\d{3})?$/.test(s)) return new Date(Number(s) * (s.length === 10 ? 1000 : 1));
+  // seconds, milliseconds or microseconds since 1970
+  if (/^\d{10}(\d{3}){0,2}$/.test(s)) return new Date(Number(s.slice(0, 13).padEnd(13, "0")));
 
-  const zoned = /([zZ]|[+-]\d{2}:?\d{2})$/.exec(s);
-  if (zoned && /^\d{4}-\d{2}-\d{2}T/.test(s)) return valid(new Date(s));
-
-  const clock = /(\d{1,2}):(\d{2})(?::(\d{2}))?(?:\.\d+)?\s*([ap]m)?/i.exec(s);
+  const clock = /(\d{1,2}):(\d{2})(?::(\d{2}))?(?:[.,]\d+)?\s*([ap]m)?\s*(?:([+-])(\d{2}):?(\d{2}))?/i.exec(s);
   let hour = Number(clock?.[1] ?? 0);
   if (clock?.[4]) hour = (hour % 12) + (/pm/i.test(clock[4]) ? 12 : 0);
-  const time = [hour, Number(clock?.[2] ?? 0), Number(clock?.[3] ?? 0)] as const;
+  const offset = clock?.[5] ? (Number(clock[6]) * 60 + Number(clock[7])) * (clock[5] === "-" ? -1 : 1) : 0;
+  const time = [hour, Number(clock?.[2] ?? 0) - offset, Number(clock?.[3] ?? 0)] as const;
 
-  // the exchanges like two-digit years: "26-12-22 14:03:11"
-  const iso = /^(\d{4}|\d{2})[-./](\d{1,2})[-./](\d{1,2})(?!\d)/.exec(s);
-  const local = /^(\d{1,2})[-./](\d{1,2})[-./](\d{4})/.exec(s);
+  const iso = /^(\d{4})[-./](\d{1,2})[-./](\d{1,2})(?!\d)/.exec(s);
+  if (iso) return utc(iso[1]!, Number(iso[2]), Number(iso[3]), time);
+
+  const local = LOCAL.exec(s);
   if (local) {
-    const [a, b, y] = [Number(local[1]), Number(local[2]), Number(local[3])];
-    return b > 12 ? utc(y, a, b, time) : utc(y, b, a, time);
+    const [a, b] = [Number(local[1]), Number(local[3])];
+    if (isShortIso(local)) return utc(local[1]!, b, Number(local[4]), time);
+    return order === "month first" ? utc(local[4]!, a, b, time) : utc(local[4]!, b, a, time);
   }
-  if (iso) return utc(Number(iso[1]!.length === 2 ? `20${iso[1]}` : iso[1]), Number(iso[2]), Number(iso[3]), time);
+
+  // "Mar 3, 2026" and "3 March 2026"
+  const named = /^([a-z]{3})[a-z]*\.? (\d{1,2}),? (\d{4})/i.exec(s) ?? /^(\d{1,2})\.? ([a-z]{3})[a-z]*\.? (\d{4})/i.exec(s);
+  if (named) {
+    const [month, day] = /\d/.test(named[1]!) ? [named[2]!, named[1]!] : [named[1]!, named[2]!];
+    return utc(named[3]!, MONTHS.indexOf(month.toLowerCase()) + 1, Number(day), time);
+  }
   return null;
 }
 
-function utc(y: number, m: number, d: number, [h, min, s]: readonly [number, number, number]): Date | null {
-  if (m < 1 || m > 12 || d < 1 || d > 31) return null;
-  return valid(new Date(Date.UTC(y, m - 1, d, h, min, s)));
-}
-
-function valid(date: Date): Date | null {
-  return Number.isNaN(date.getTime()) ? null : date;
+function utc(year: string, month: number, day: number, [h, min, s]: readonly [number, number, number]): Date | null {
+  const y = Number(year.length === 2 ? `20${year}` : year);
+  const date = new Date(Date.UTC(y, month - 1, day, h, min, s));
+  // the 31st of February would quietly become the 3rd of March
+  const exists = month >= 1 && month <= 12 && day >= 1 && day <= new Date(Date.UTC(y, month, 0)).getUTCDate();
+  return exists && !Number.isNaN(date.getTime()) ? date : null;
 }

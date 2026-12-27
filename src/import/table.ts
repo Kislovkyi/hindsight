@@ -1,5 +1,5 @@
 import type { Fill, Trade } from "../trade.ts";
-import { parseNumber, parseTime, parseUnit } from "./csv.ts";
+import { dayOrder, decimalMark, parseNumber, parseTime, parseUnit } from "./csv.ts";
 import { tradesFromFills } from "./fills.ts";
 
 /** What a column can mean. */
@@ -87,60 +87,102 @@ export type Imported = { trades: Trade[]; notes: string[] };
 
 export function readTable(rows: string[][], mapping: Mapping): Imported {
   const isFills = mapping.time !== undefined && mapping.closedAt === undefined;
-  return isFills ? readFills(rows, mapping) : readClosedTrades(rows, mapping);
+  const { trades, notes, skipped, sureOfDates } = isFills ? readFills(rows, mapping) : readClosedTrades(rows, mapping);
+  if (skipped) notes.push(`${plural(skipped, "row", "rows")} without a usable trade skipped.`);
+  if (!sureOfDates) notes.push("Dates like 03/04/2026 were read as the 3rd of April, because nothing in the file says otherwise.");
+  return { trades, notes };
 }
 
-function readFills(rows: string[][], m: Mapping): Imported {
+const NUMBERS = ["price", "entry", "exit", "quantity", "fee", "openFee", "closeFee", "funding", "swap", "net", "gross"] as const satisfies Field[];
+const TIMES = ["time", "openedAt", "closedAt"] as const satisfies Field[];
+
+/**
+ * How this file writes numbers and dates, and what a minus in front of a fee means. One cell can be
+ * read in two ways, a whole column hardly ever.
+ */
+function readerOf(rows: string[][], m: Mapping) {
+  const column = (field: Field) => (m[field] === undefined ? [] : rows.map((row) => row[m[field]!] ?? ""));
+  const mark = decimalMark(NUMBERS.flatMap(column));
+  const dates = dayOrder(TIMES.flatMap(column));
+
+  /** Some write costs as positive numbers and some as negative ones. The rare sign is what the exchange paid back. */
+  const signs = (["fee", "openFee", "closeFee"] as const).flatMap(column).map((cell) => Math.sign(parseNumber(cell, mark) ?? 0));
+  const paid = signs.reduce((sum, sign) => sum + sign, 0) < 0 ? -1 : 1;
+
+  return {
+    sureOfDates: dates.sure,
+    row: (row: string[]) => {
+      const cell = (f: Field) => row[m[f] ?? -1] ?? "";
+      const number = (f: Field) => parseNumber(cell(f), mark);
+      return { cell, number, time: (f: Field) => parseTime(cell(f), dates.order), cost: (f: Field) => (number(f) ?? 0) * paid || 0 };
+    },
+  };
+}
+
+type Rows = Imported & { skipped: number; sureOfDates: boolean };
+
+function readFills(rows: string[][], m: Mapping): Rows {
   const notes: string[] = [];
   const fills: Fill[] = [];
   let skipped = 0;
+  let spot = false;
   const foreignFees = new Set<string>();
+  const reader = readerOf(rows, m);
 
   for (const row of rows) {
-    const cell = (f: Field) => row[m[f] ?? -1] ?? "";
-    const time = parseTime(cell("time"));
-    const price = parseNumber(cell("price"));
-    const quantity = parseNumber(cell("quantity"));
+    const { cell, number, time: timeOf, cost } = reader.row(row);
+    const time = timeOf("time");
+    const price = number("price");
+    let quantity = Math.abs(number("quantity") ?? 0);
     const side = readSide(cell("side"));
     const symbol = cell("symbol").toUpperCase();
-    if (!time || price === null || quantity === null || !side || !symbol || quantity === 0) {
+    if (!time || price === null || !side || !symbol || quantity === 0) {
       skipped++;
       continue;
     }
 
-    let fee = Math.abs(parseNumber(cell("fee")) ?? 0);
+    // "0.1BTC" is a quantity on the spot market, and there a fee in BTC is taken off what was bought
+    if (m.gross === undefined && isBase(parseUnit(cell("quantity")), symbol)) spot = true;
+    let fee = cost("fee");
     const coin = (cell("feeCoin") || parseUnit(cell("fee"))).toUpperCase();
-    if (coin && !symbol.endsWith(coin)) {
-      if (symbol.startsWith(coin)) {
-        fee *= price;
-      } else if (fee > 0) {
-        foreignFees.add(coin);
-        fee = 0;
+    if (isBase(coin, symbol)) {
+      if (m.gross === undefined && side === "buy") {
+        spot = true;
+        quantity -= fee;
       }
+      fee *= price;
+    } else if (coin && fee && !symbol.endsWith(coin)) {
+      foreignFees.add(coin);
+      fee = 0;
     }
 
-    const realized = m.gross === undefined ? undefined : (parseNumber(cell("gross")) ?? undefined);
-    fills.push({ time, symbol, side, price, quantity: Math.abs(quantity), fee, realized });
+    fills.push({ time, symbol, side, price, quantity, fee, realized: m.gross === undefined ? undefined : (number("gross") ?? undefined) });
   }
 
-  const { trades, stillOpen } = tradesFromFills(fills);
+  const { trades, stillOpen, openedBefore } = tradesFromFills(fills, { spot });
   if (stillOpen) notes.push(`${plural(stillOpen, "position is", "positions are")} still open and not counted.`);
+  if (openedBefore) notes.push(`${plural(openedBefore, "fill closes a position", "fills close positions")} from before this file begins and cannot be counted.`);
   if (foreignFees.size) notes.push(`Fees paid in ${[...foreignFees].join(", ")} are not counted, because the file does not say what they were worth.`);
-  if (skipped) notes.push(`${plural(skipped, "row", "rows")} without a usable trade skipped.`);
-  return { trades, notes };
+  return { trades, notes, skipped, sureOfDates: reader.sureOfDates };
 }
 
-function readClosedTrades(rows: string[][], m: Mapping): Imported {
+const isBase = (coin: string, symbol: string) => coin !== "" && symbol.startsWith(coin) && !symbol.endsWith(coin);
+
+function readClosedTrades(rows: string[][], m: Mapping): Rows {
   const notes: string[] = [];
   const trades: Trade[] = [];
   let skipped = 0;
+  const reader = readerOf(rows, m);
 
   for (const row of rows) {
-    const cell = (f: Field) => row[m[f] ?? -1] ?? "";
-    const number = (f: Field) => parseNumber(cell(f));
-    const closedAt = parseTime(cell("closedAt"));
+    const { cell, number, time, cost } = reader.row(row);
+    const closedAt = time("closedAt");
     const symbol = cell("symbol").toUpperCase();
-    if (!closedAt || !symbol) {
+    const reported = number("net");
+    const gross = number("gross");
+    // a result that cannot be read is not a result of zero
+    const unreadable = (cell("net") !== "" && reported === null) || (cell("gross") !== "" && gross === null && reported === null);
+    if (!closedAt || !symbol || unreadable) {
       skipped++;
       continue;
     }
@@ -148,10 +190,7 @@ function readClosedTrades(rows: string[][], m: Mapping): Imported {
     const entry = number("entry") ?? 0;
     const exit = number("exit") ?? 0;
     const size = Math.abs(number("quantity") ?? 0);
-    const paid = [number("fee"), number("openFee"), number("closeFee")].reduce<number>((sum, x) => sum + Math.abs(x ?? 0), 0);
-    const costs = paid - (number("swap") ?? 0) + (number("funding") ?? 0);
-    const reported = number("net");
-    const gross = number("gross");
+    const costs = cost("fee") + cost("openFee") + cost("closeFee") - (number("swap") ?? 0) + (number("funding") ?? 0);
 
     const closing = readPositionSide(cell("closingSide"));
     let side = closing ? opposite(closing) : readPositionSide(cell("side"));
@@ -160,12 +199,12 @@ function readClosedTrades(rows: string[][], m: Mapping): Imported {
     side ??= "long";
 
     const net = result ?? (exit - entry) * size * (side === "long" ? 1 : -1) - costs;
-    trades.push({ symbol, side, openedAt: parseTime(cell("openedAt")) ?? closedAt, closedAt, size, entry, exit, costs, net });
+    trades.push({ symbol, side, openedAt: time("openedAt") ?? closedAt, closedAt, size, entry, exit, costs, net });
   }
 
-  if (skipped) notes.push(`${plural(skipped, "row", "rows")} without a usable trade skipped.`);
   if (m.openedAt === undefined) notes.push("The file has no opening times, so holding times are unknown and hours refer to the close.");
-  return { trades: trades.sort((a, b) => a.closedAt.getTime() - b.closedAt.getTime()), notes };
+  trades.sort((a, b) => a.closedAt.getTime() - b.closedAt.getTime());
+  return { trades, notes, skipped, sureOfDates: reader.sureOfDates };
 }
 
 function readSide(raw: string): Fill["side"] | null {
