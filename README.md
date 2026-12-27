@@ -37,9 +37,22 @@ Open `http://localhost:5173/#example` to look at an invented trader with two bad
 
 Slice a history into weekdays, hours, symbols, sizes and holding times, and something will always look terrible. Friday, for example. That is what most journals sell as insight.
 
-To see how bad this gets I generated 1,000 traders who have no habits at all, with 300 random trades each. Testing every slice on its own at the usual 5% finds a "bad habit" in 67% of them. hindsight finds one in 5%.
+To see how bad this gets, [a simulation](simulation/false-alarms.ts) invents people whose choices make no difference at all, 1,000 of each kind with 300 trades each, and counts how many of them are accused of something:
 
-It gets there by shuffling. Your results are dealt out to your trades in random order, 2,000 times. That destroys every real pattern but keeps the number of trades, the distribution of wins and losses, and all the slices. For each shuffled history it notes the most extreme slice anywhere. A habit of yours only counts if it beats nearly all of those. In the literature this is the max-T procedure of Westfall and Young. The code is about fifty lines in [`luck.ts`](src/analysis/luck.ts), and [a test](test/analysis.test.ts) keeps the false alarms in check.
+| | every slice on its own | hindsight |
+| --- | ---: | ---: |
+| every trade alike | 61.1% | 5.7% |
+| four coins, one of them wild | 67.7% | 4.4% |
+| every tenth trade three times as big | 62.0% | 4.5% |
+| minutes to days, longer moves further | 65.5% | 5.0% |
+| an account that grows fivefold | 63.2% | 5.7% |
+| always the same stop and target | 63.7% | 3.6% |
+
+5% is what it aims for. `npm run simulate` repeats it.
+
+It gets there by shuffling. Your results are dealt out to your trades in random order, 2,000 times. That destroys every real pattern but keeps the number of trades, the distribution of wins and losses, and all the slices. For each shuffled history it notes the most extreme slice anywhere. A habit of yours only counts if it beats nearly all of those. In the literature this is the max-T procedure of Westfall and Young. The code is about fifty lines in [`luck.ts`](src/analysis/luck.ts).
+
+**This was wrong at first.** The first version knew only the first row of that table, and there it was right. People who now and then take a bigger position were accused in 19% of all cases, because one variance for all trades makes a slice of big positions look extreme. Every slice has [a variance of its own](https://en.wikipedia.org/wiki/Welch%27s_t-test) now, and the tests know more kinds of people.
 
 What it cannot do: it looks back. A habit that was expensive for half a year is a good candidate for a rule, but "you would have made 1,429" is not a forecast.
 
@@ -58,7 +71,7 @@ A few things that took more thought than expected:
 - **Two findings can be the same trades.** Whoever jumps back in after a loss often does it with double size. The app shows the costlier one and folds the other away, so nothing is counted twice.
 
 ```sh
-npm test        # 44 tests, including the 200 traders without habits
+npm test        # including 900 traders without habits
 npm run build   # static files in dist/, works from any folder
 ```
 
