@@ -62,11 +62,17 @@ export function totalsOf(results: number[]): Totals {
   return { sum, squares };
 }
 
-/** How far the average of a slice is from the average of the rest, in standard errors. */
+/**
+ * How far the average of a slice is from the average of the rest, in standard errors.
+ *
+ * Both sides have a variance of their own (Welch). With one variance for all trades, a slice of big
+ * positions or of a wild coin looks extreme without being worse, because shuffling mixes its results
+ * with the calm ones. `npm run simulate` shows what a difference that makes.
+ */
 export function score(results: number[], members: number[], totals: Totals): number {
   const n = members.length;
   const rest = results.length - n;
-  if (!n || !rest) return 0;
+  if (n < 2 || rest < 2) return 0;
   let inside = 0;
   let insideSquares = 0;
   for (const m of members) {
@@ -76,9 +82,10 @@ export function score(results: number[], members: number[], totals: Totals): num
   }
   const a = inside / n;
   const b = (totals.sum - inside) / rest;
-  const within = insideSquares - n * a * a + (totals.squares - insideSquares) - rest * b * b;
-  const variance = within / Math.max(1, results.length - 2);
-  return variance > 0 ? (a - b) / Math.sqrt(variance * (1 / n + 1 / rest)) : 0;
+  const varianceA = Math.max(0, insideSquares - n * a * a) / (n - 1);
+  const varianceB = Math.max(0, totals.squares - insideSquares - rest * b * b) / (rest - 1);
+  const error = Math.sqrt(varianceA / n + varianceB / rest);
+  return error > 0 ? (a - b) / error : 0;
 }
 
 export function mulberry32(seed: number): () => number {

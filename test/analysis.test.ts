@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { findHabits } from "../src/analysis/habits.ts";
-import { judge, mulberry32 } from "../src/analysis/luck.ts";
+import { judge } from "../src/analysis/luck.ts";
 import { curve, summarize } from "../src/analysis/summary.ts";
 import { sampleTrades } from "../src/sample.ts";
+import { KINDS, trader } from "../simulation/traders.ts";
 import type { Trade } from "../src/trade.ts";
 import { withoutEchoes } from "../src/ui/Review.tsx";
 
@@ -63,22 +64,14 @@ describe("judge", () => {
     expect(withoutEchoes(convincing).main.map((h) => h.id)).toEqual(["after-loss", "hours-21"]);
   });
 
-  it("rarely accuses a trader who has no habits", () => {
+  // npm run simulate does the same with 1,000 traders of every kind
+  it.each([KINDS.alike, KINDS.coins, KINDS.big])("rarely accuses a trader who has no habits: $name", (kind) => {
     let accused = 0;
-    for (let history = 0; history < 200; history++) {
-      const random = mulberry32(history + 1);
-      const normal = () => Math.sqrt(-2 * Math.log(1 - random())) * Math.cos(2 * Math.PI * random());
-      let clock = 0;
-      const trades = Array.from({ length: 200 }, () => {
-        clock += 20 + random() * 400;
-        const one = trade(clock, 5 + random() * 12, normal() * 10, { side: random() < 0.5 ? "long" : "short", size: 1 + random() * 2 });
-        clock += 17;
-        return one;
-      });
-      if (judge(trades.map((t) => t.net), findHabits(trades), { rounds: 200, seed: history }).some((h) => h.chance < 0.05)) accused++;
+    for (let seed = 1; seed <= 300; seed++) {
+      const trades = trader(kind, seed);
+      if (judge(trades.map((t) => t.net), findHabits(trades), { rounds: 200, seed }).some((h) => h.chance < 0.05)) accused++;
     }
-    // 5% are expected. Testing every habit on its own would accuse most of them.
-    expect(accused / 200).toBeLessThan(0.09);
+    expect(accused / 300).toBeLessThan(0.08); // 5% are expected
   }, 60_000);
 
   it("gives the same answer every time", () => {
