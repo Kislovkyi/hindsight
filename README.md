@@ -2,13 +2,18 @@
 
 Drop in your trading history and see which habits cost you money, and which only look that way.
 
-![An invented trader lost 517 USDT on 649 trades. Without two habits it would have been a gain of 1,429.](docs/images/review.png)
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/cover.png">
+  <img src="docs/images/cover.webp" alt="An invented trader lost 517 USDT on 649 trades. A second line shows a gain of 1,429 without two habits." width="100%">
+</picture>
+
+**[Try it in your browser](https://kislovkyi.github.io/hindsight/)** or look at [an invented trader](https://kislovkyi.github.io/hindsight/#example).
 
 Most trading journals show you forty charts and leave the rest to you. This one looks for things you do again and again, such as jumping back in after a loss, trading late at night or doubling your size, and tells you what each of them did to your account. Then it checks every finding against plain luck before it accuses you of anything.
 
 Your file never leaves the browser. There is no server and no account.
 
-## Try it
+## Run it yourself
 
 ```sh
 npm install
@@ -25,6 +30,8 @@ Open `http://localhost:5173/#example` to look at an invented trader with two bad
 | Anything else | A CSV with closed trades or with single buys and sells. The app asks what the columns mean. |
 
 ## Habit or bad luck?
+
+![An invented trader lost 517 USDT on 649 trades. Without two habits it would have been a gain of 1,429.](docs/images/review.png)
 
 Slice a history into weekdays, hours, symbols, sizes and holding times, and something will always look terrible. Friday, for example. That is what most journals sell as insight.
 
