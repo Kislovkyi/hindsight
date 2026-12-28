@@ -23,8 +23,6 @@ export function price(value: number): string {
   return value.toLocaleString("en", { maximumFractionDigits: value >= 1000 ? 1 : value >= 1 ? 3 : 6 });
 }
 
-export const day = (date: Date) => date.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
-
 export const moment = (date: Date) =>
   date.toLocaleString("en-GB", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "UTC" });
 

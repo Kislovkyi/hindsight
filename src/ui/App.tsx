@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { FEWEST } from "../analysis/habits.ts";
 import { decode, readText, type ImportResult } from "../import/file.ts";
 import { sampleTrades } from "../sample.ts";
 import type { Trade } from "../trade.ts";
@@ -7,9 +8,6 @@ import { Review } from "./Review.tsx";
 import { Start } from "./Start.tsx";
 
 type Loaded = { name: string; trades: Trade[]; notes: string[]; sample?: boolean };
-
-/** Fewer trades than this say more about luck than about habits. */
-const FEWEST = 30;
 
 export function App() {
   const [loaded, setLoaded] = useState<Loaded | null>(() => (location.hash === "#example" ? example() : null));
@@ -48,7 +46,7 @@ export function App() {
         key={loaded.name}
         name={loaded.name}
         sample={loaded.sample ?? false}
-        trades={trades}
+        history={trades}
         notes={loaded.notes}
         shift={shift}
         onShift={setShift}
