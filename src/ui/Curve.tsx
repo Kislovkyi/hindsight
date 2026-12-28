@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import type { Point } from "../analysis/summary.ts";
+import { extent, thin, type Point } from "../analysis/summary.ts";
 import { amount } from "../format.ts";
 import { useWidth } from "./useWidth.ts";
 
@@ -7,21 +7,31 @@ type Props = { actual: Point[]; without: Point[] | null; money: (value: number) 
 
 const HEIGHT = 340;
 const PAD = { top: 18, right: 8, bottom: 30, left: 58 };
+/** Screens show two or three pixels where the page counts one. */
+const COLUMNS_PER_PIXEL = 3;
 
 export function Curve({ actual, without, money }: Props) {
   const [ref, width] = useWidth<HTMLDivElement>();
   const [hover, setHover] = useState<number | null>(null);
 
-  const all = [...actual, ...(without ?? [])];
   const from = actual[0]!.time;
   const to = actual[actual.length - 1]!.time;
-  const ticks = niceTicks(Math.min(0, ...all.map((p) => p.value)), Math.max(0, ...all.map((p) => p.value)));
-  const low = ticks[0]!;
-  const high = ticks[ticks.length - 1]!;
-
   const x = (time: number) => PAD.left + ((time - from) / (to - from || 1)) * (width - PAD.left - PAD.right);
-  const y = (value: number) => PAD.top + ((high - value) / (high - low || 1)) * (HEIGHT - PAD.top - PAD.bottom);
-  const path = (points: Point[]) => points.map((p, i) => `${i ? "L" : "M"}${x(p.time).toFixed(1)} ${y(p.value).toFixed(1)}`).join("");
+
+  // the mouse moves much more often than the curve changes
+  const { ticks, y, lines } = useMemo(() => {
+    const [a, b] = [extent(actual), extent(without ?? [])];
+    const ticks = niceTicks(Math.min(0, a.low, b.low), Math.max(0, a.high, b.high));
+    const low = ticks[0]!;
+    const high = ticks[ticks.length - 1]!;
+    const y = (value: number) => PAD.top + ((high - value) / (high - low || 1)) * (HEIGHT - PAD.top - PAD.bottom);
+    const path = (points: Point[]) => {
+      const columns = width * COLUMNS_PER_PIXEL;
+      const enough = points.length > 4 * columns ? thin(points, (time) => Math.floor(x(time) * COLUMNS_PER_PIXEL)) : points;
+      return enough.map((p, i) => `${i ? "L" : "M"}${x(p.time).toFixed(1)} ${y(p.value).toFixed(1)}`).join("");
+    };
+    return { ticks, y, lines: { actual: path(actual), without: without && path(without) } };
+  }, [actual, without, width]);
   const months = useMemo(() => monthStarts(from, to), [from, to]);
 
   const at = hover === null ? null : nearest(actual, from + ((hover - PAD.left) / (width - PAD.left - PAD.right)) * (to - from));
@@ -59,8 +69,8 @@ export function Curve({ actual, without, money }: Props) {
               {new Date(m).toLocaleDateString("en-GB", { month: "short", ...(months.length > 14 && { year: "2-digit" }), timeZone: "UTC" })}
             </text>
           ))}
-          {without && <path className="line without" d={path(without)} />}
-          <path className="line actual" d={path(actual)} />
+          {lines.without && <path className="line without" d={lines.without} />}
+          <path className="line actual" d={lines.actual} />
           {at !== null && (
             <g>
               <line className="cursor" x1={x(actual[at]!.time)} x2={x(actual[at]!.time)} y1={PAD.top} y2={HEIGHT - PAD.bottom} />
