@@ -1,4 +1,5 @@
 import type { Trade } from "../trade.ts";
+import { dayOf } from "./selection.ts";
 
 /** A slice of the history that could be a habit, e.g. "trades on a Friday". */
 export type Habit = {
@@ -6,9 +7,12 @@ export type Habit = {
   /** Continues the sentence "Trades …". */
   label: string;
   group: "time" | "behaviour" | "market";
-  /** Indexes into the list of trades. */
+  /** Indexes into the list of trades, or of those that were selected. */
   members: number[];
 };
+
+/** Fewer trades than this say more about luck than about habits. */
+export const FEWEST = 30;
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -29,11 +33,16 @@ const NTH = [
   { label: "that were the 7th of the day or later", from: 7, to: Infinity },
 ];
 
+type Options = { smallest?: number; largestShare?: number; within?: (trade: Trade) => boolean };
+
 /**
  * Every slice worth asking about. Too small and it says nothing, too large and it is not a
  * habit but the whole history, so both are left out.
+ *
+ * With `within` only some of the trades are looked at, but always in the light of all of them. The
+ * loss before a trade can have been in another coin, and the usual size is known from the months before.
  */
-export function findHabits(trades: Trade[], { smallest = 12, largestShare = 0.6 } = {}): Habit[] {
+export function findHabits(trades: Trade[], { smallest = 12, largestShare = 0.6, within = () => true }: Options = {}): Habit[] {
   const habits = new Map<string, Habit>();
   const add = (id: string, group: Habit["group"], label: string, index: number) => {
     let habit = habits.get(id);
@@ -45,43 +54,48 @@ export function findHabits(trades: Trade[], { smallest = 12, largestShare = 0.6 
   const order = trades.map((_, i) => i).sort((a, b) => trades[a]!.openedAt.getTime() - trades[b]!.openedAt.getTime());
   const sizes = usualSizes(trades, order);
   const perDay = new Map<string, number>();
+  const selected = new Map<number, number>();
+  trades.forEach((trade, i) => within(trade) && selected.set(i, selected.size));
 
   for (const i of order) {
     const trade = trades[i]!;
     const opened = trade.openedAt;
-    const day = opened.toISOString().slice(0, 10);
+    const day = dayOf(opened);
     const weekday = opened.getUTCDay();
     const block = Math.floor(opened.getUTCHours() / 3) * 3;
     const nth = (perDay.get(day) ?? 0) + 1;
     perDay.set(day, nth);
 
-    add(`weekday-${weekday}`, "time", `on a ${WEEKDAYS[weekday]}`, i);
-    add(`hours-${block}`, "time", `opened between ${hour(block)} and ${hour(block + 3)}`, i);
-    add(`symbol-${trade.symbol}`, "market", `in ${trade.symbol}`, i);
-    add(`side-${trade.side}`, "market", `on the ${trade.side} side`, i);
+    const index = selected.get(i);
+    if (index === undefined) continue;
+
+    add(`weekday-${weekday}`, "time", `on a ${WEEKDAYS[weekday]}`, index);
+    add(`hours-${block}`, "time", `opened between ${hour(block)} and ${hour(block + 3)}`, index);
+    add(`symbol-${trade.symbol}`, "market", `in ${trade.symbol}`, index);
+    add(`side-${trade.side}`, "market", `on the ${trade.side} side`, index);
 
     const position = NTH.find((n) => nth >= n.from && nth <= n.to)!;
-    add(`nth-${position.from}`, "behaviour", position.label, i);
+    add(`nth-${position.from}`, "behaviour", position.label, index);
 
     if (timed) {
       const held = trade.closedAt.getTime() - opened.getTime();
       const holding = HOLDING.find((h) => held >= h.from && held < h.to)!;
-      add(`held-${holding.from}`, "behaviour", holding.label, i);
+      add(`held-${holding.from}`, "behaviour", holding.label, index);
 
       const previous = lastClosedBefore(trades, i);
       if (previous && previous.net < 0 && opened.getTime() - previous.closedAt.getTime() <= 15 * MINUTE) {
-        add("after-loss", "behaviour", "opened within 15 minutes after a loss", i);
+        add("after-loss", "behaviour", "opened within 15 minutes after a loss", index);
       }
       if (previous && previous.net > 0 && opened.getTime() - previous.closedAt.getTime() <= 15 * MINUTE) {
-        add("after-win", "behaviour", "opened within 15 minutes after a win", i);
+        add("after-win", "behaviour", "opened within 15 minutes after a win", index);
       }
     }
 
     const usual = sizes[i];
-    if (usual && value(trade) > 1.8 * usual) add("oversized", "behaviour", "almost twice your usual size or bigger", i);
+    if (usual && value(trade) > 1.8 * usual) add("oversized", "behaviour", "almost twice your usual size or bigger", index);
   }
 
-  return [...habits.values()].filter((h) => h.members.length >= smallest && h.members.length <= largestShare * trades.length);
+  return [...habits.values()].filter((h) => h.members.length >= smallest && h.members.length <= largestShare * selected.size);
 }
 
 /** Size in money where prices are known, so that BTC and DOGE can be compared. */
