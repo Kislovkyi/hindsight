@@ -93,6 +93,11 @@ h2 {
   text-underline-offset: 0.18em;
   cursor: pointer;
 }
+.link:disabled {
+  color: var(--faded);
+  text-decoration: none;
+  cursor: default;
+}
 .error {
   color: var(--red);
   font-weight: 600;
@@ -106,7 +111,8 @@ h2 {
   align-items: center;
   gap: 1.25rem;
 }
-select {
+select,
+input[type="date"] {
   min-height: 2.25rem;
   padding: 0 0.4rem;
   border: 1px solid var(--faded);
@@ -114,6 +120,10 @@ select {
   background: var(--paper);
   color: inherit;
   font: inherit;
+}
+
+input[type="date"]:invalid {
+  border-color: var(--red);
 }
 
 /* First screen */
@@ -167,10 +177,34 @@ select {
   margin: 0;
   color: var(--faded);
 }
-.shift {
+.part {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem 1.25rem;
+  padding-top: 0.9rem;
+}
+.shift,
+.part label {
   display: flex;
   align-items: center;
   gap: 0.5rem;
+}
+@media (max-width: 40rem) {
+  .part {
+    display: grid;
+    grid-template-columns: auto auto 1fr;
+    justify-items: start;
+  }
+  .part label {
+    display: contents;
+  }
+  .part span {
+    grid-column: 1;
+  }
+}
+.review .nothing {
+  margin-top: clamp(2rem, 6vh, 3.5rem);
 }
 .balance {
   display: grid;
@@ -411,6 +445,7 @@ details .scroll {
 }
 @media print {
   .bar .link,
+  .part .link,
   .shift {
     display: none;
   }

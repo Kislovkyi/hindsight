@@ -1,12 +1,14 @@
 import { useMemo, useState } from "react";
-import { findHabits } from "../analysis/habits.ts";
+import { FEWEST, findHabits } from "../analysis/habits.ts";
 import { judge, type Judged } from "../analysis/luck.ts";
+import { belongsTo, type Selection } from "../analysis/selection.ts";
 import { curve, summarize } from "../analysis/summary.ts";
-import { amount, currencyOf, day, percent } from "../format.ts";
+import { amount, currencyOf, percent } from "../format.ts";
 import type { Trade } from "../trade.ts";
 import { Curve } from "./Curve.tsx";
 import { HabitTable } from "./HabitTable.tsx";
 import { HourMap } from "./HourMap.tsx";
+import { Part } from "./Part.tsx";
 import { TradeTable } from "./TradeTable.tsx";
 
 /** A habit counts when luck produces something like it in fewer than one in twenty histories. */
@@ -15,16 +17,23 @@ const CONVINCING = 0.05;
 type Props = {
   name: string;
   sample: boolean;
-  trades: Trade[];
+  /** Every trade in the file. */
+  history: Trade[];
   notes: string[];
   shift: number;
   onShift: (hours: number) => void;
   onClose: () => void;
 };
 
-export function Review({ name, sample, trades, notes, shift, onShift, onClose }: Props) {
+export function Review({ name, sample, history, notes, shift, onShift, onClose }: Props) {
+  const [selection, setSelection] = useState<Selection>({});
+  const within = useMemo(() => belongsTo(selection), [selection]);
+  const trades = useMemo(() => history.filter(within), [history, within]);
+  const whole = trades.length === history.length;
+  const enough = trades.length >= FEWEST;
+
   const summary = useMemo(() => summarize(trades), [trades]);
-  const judged = useMemo(() => judge(trades.map((t) => t.net), findHabits(trades)), [trades]);
+  const judged = useMemo(() => (enough ? judge(trades.map((t) => t.net), findHabits(history, { within })) : []), [enough, trades, history, within]);
   const costly = useMemo(() => withoutEchoes(judged.filter((h) => h.net < 0 && h.chance < CONVINCING)), [judged]);
   const rewarding = judged.filter((h) => h.net > 0 && h.chance < CONVINCING).sort((a, b) => b.net - a.net);
   const doubtful = judged.filter((h) => h.net < 0 && h.chance >= CONVINCING).sort((a, b) => a.net - b.net).slice(0, 6);
@@ -42,13 +51,11 @@ export function Review({ name, sample, trades, notes, shift, onShift, onClose }:
   const unit = currencyOf(trades);
   const money = (value: number) => `${amount(value, { sign: true })}${unit && ` ${unit}`}`;
 
-  return (
-    <main className="review">
+  const head = (
+    <>
       <header className="bar">
         <p className="name">hindsight</p>
-        <p className="source">
-          {sample ? "An invented trader" : name}, {day(summary.first)} to {day(summary.last)}
-        </p>
+        <p className="source">{sample ? "An invented trader" : name}</p>
         <label className="shift">
           Move times by
           <select value={shift} onChange={(e) => onShift(Number(e.target.value))}>
@@ -64,10 +71,33 @@ export function Review({ name, sample, trades, notes, shift, onShift, onClose }:
         </button>
       </header>
 
+      <Part
+        history={history}
+        selection={selection}
+        onChange={(next) => {
+          setSelection(next);
+          setChosen(null); // the habits of another part are other ones
+        }}
+      />
+    </>
+  );
+
+  if (!trades.length) {
+    return (
+      <main className="review">
+        {head}
+        <h1 className="nothing">No trades in this part.</h1>
+      </main>
+    );
+  }
+  return (
+    <main className="review">
+      {head}
+
       <section className="balance" aria-live="polite">
         <h1>
           {summary.net >= 0 ? "You made" : "You lost"} <span className={summary.net < 0 ? "red" : undefined}>{amount(Math.abs(summary.net))}</span>
-          {unit && ` ${unit}`} on {summary.count.toLocaleString("en")} trades.
+          {unit && ` ${unit}`} on {summary.count.toLocaleString("en")} {summary.count === 1 ? "trade" : "trades"}.
         </h1>
         {dropped.size > 0 ? (
           <dl className="sum">
@@ -87,7 +117,7 @@ export function Review({ name, sample, trades, notes, shift, onShift, onClose }:
             </div>
           </dl>
         ) : (
-          <p className="lead">Tick a habit below to see your result without it.</p>
+          <p className="lead">{enough ? "Tick a habit below to see your result without it." : `It takes at least ${FEWEST} trades to tell a habit from luck.`}</p>
         )}
       </section>
 
@@ -99,30 +129,38 @@ export function Review({ name, sample, trades, notes, shift, onShift, onClose }:
         The deepest fall from a high was {amount(summary.drawdown)}.{notes.length > 0 && ` ${notes.join(" ")}`}
       </p>
 
-      <section>
-        <h2>What costs you money</h2>
-        {costly.main.length ? (
-          <>
+      {enough && (
+        <section>
+          <h2>What costs you money</h2>
+          {!whole && (
             <p className="prose">
-              These are too consistent to be bad luck. Out of 2,000 histories with your results in random order, fewer than one in twenty has a slice that
-              stands out this much. Skipping them would have helped then. It is a good bet for next time, not a promise.
+              This is only a part of your history, and every part you try is one more chance for bad luck to look like a habit. Whoever goes through four of
+              them finds one that is not there in about one of five cases.
             </p>
-            <HabitTable habits={costly.main} selected={dropped} onToggle={toggle} />
-            {costly.echoes.length > 0 && (
-              <details>
-                <summary>
-                  {costly.echoes.length === 1 ? "One more says" : `${costly.echoes.length} more say`} nearly the same about the same trades
-                </summary>
-                <HabitTable habits={costly.echoes} selected={dropped} onToggle={toggle} />
-              </details>
-            )}
-          </>
-        ) : (
-          <p className="prose">
-            No habit stands out from chance. Either you trade the same way all the time, or there are not enough trades yet to tell. {trades.length < 200 && "A few hundred trades make a big difference."}
-          </p>
-        )}
-      </section>
+          )}
+          {costly.main.length ? (
+            <>
+              <p className="prose">
+                These are too consistent to be bad luck. Out of 2,000 histories with your results in random order, fewer than one in twenty has a slice that
+                stands out this much. Skipping them would have helped then. It is a good bet for next time, not a promise.
+              </p>
+              <HabitTable habits={costly.main} selected={dropped} onToggle={toggle} />
+              {costly.echoes.length > 0 && (
+                <details>
+                  <summary>
+                    {costly.echoes.length === 1 ? "One more says" : `${costly.echoes.length} more say`} nearly the same about the same trades
+                  </summary>
+                  <HabitTable habits={costly.echoes} selected={dropped} onToggle={toggle} />
+                </details>
+              )}
+            </>
+          ) : (
+            <p className="prose">
+              No habit stands out from chance. Either you trade the same way all the time, or there are not enough trades yet to tell. {trades.length < 200 && "A few hundred trades make a big difference."}
+            </p>
+          )}
+        </section>
+      )}
 
       {rewarding.length > 0 && (
         <section>

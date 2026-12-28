@@ -39,20 +39,22 @@ Slice a history into weekdays, hours, symbols, sizes and holding times, and some
 
 To see how bad this gets, [a simulation](simulation/false-alarms.ts) invents people whose choices make no difference at all, 1,000 of each kind with 300 trades each, and counts how many of them are accused of something:
 
-| | every slice on its own | hindsight |
-| --- | ---: | ---: |
-| every trade alike | 61.1% | 5.7% |
-| four coins, one of them wild | 67.7% | 4.4% |
-| every tenth trade three times as big | 62.0% | 4.5% |
-| minutes to days, longer moves further | 65.5% | 5.0% |
-| an account that grows fivefold | 63.2% | 5.7% |
-| always the same stop and target | 63.7% | 3.6% |
+| | every slice on its own | hindsight | and every quarter of the history |
+| --- | ---: | ---: | ---: |
+| every trade alike | 61.1% | 5.7% | 24.6% |
+| four coins, one of them wild | 67.7% | 4.4% | 21.9% |
+| every tenth trade three times as big | 62.0% | 4.5% | 20.3% |
+| minutes to days, longer moves further | 65.5% | 5.0% | 21.2% |
+| an account that grows fivefold | 63.2% | 5.7% | 24.7% |
+| always the same stop and target | 63.7% | 3.6% | 17.1% |
 
-5% is what it aims for. `npm run simulate` repeats it.
+5% is what it aims for. The last column is about people who are not content with that and look at each quarter on its own as well. `npm run simulate` repeats it.
 
 It gets there by shuffling. Your results are dealt out to your trades in random order, 2,000 times. That destroys every real pattern but keeps the number of trades, the distribution of wins and losses, and all the slices. For each shuffled history it notes the most extreme slice anywhere. A habit of yours only counts if it beats nearly all of those. In the literature this is the max-T procedure of Westfall and Young. The code is about fifty lines in [`luck.ts`](src/analysis/luck.ts).
 
 **This was wrong at first.** The first version knew only the first row of that table, and there it was right. People who now and then take a bigger position were accused in 19% of all cases, because one variance for all trades makes a slice of big positions look extreme. Every slice has [a variance of its own](https://en.wikipedia.org/wiki/Welch%27s_t-test) now, and the tests know more kinds of people.
+
+**A part of the history.** You can look at one symbol or a few months, and everything is calculated again. What came before a trade may lie outside of that part, so habits are always looked for in the whole file. Of the 99 trades that the invented trader opened right after a loss, [a file with one symbol at a time would show 40](test/analysis.test.ts). And every part you try is one more chance for bad luck, as the last column shows. The page says so next to the result.
 
 What it cannot do: it looks back. A habit that was expensive for half a year is a good candidate for a rule, but "you would have made 1,429" is not a forecast.
 
