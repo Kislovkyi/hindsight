@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { findHabits } from "../src/analysis/habits.ts";
 import { judge } from "../src/analysis/luck.ts";
+import { belongsTo, type Selection } from "../src/analysis/selection.ts";
 import { curve, summarize } from "../src/analysis/summary.ts";
 import { sampleTrades } from "../src/sample.ts";
 import { KINDS, trader } from "../simulation/traders.ts";
@@ -54,6 +55,54 @@ describe("findHabits", () => {
   it("does not talk about holding times that are not known", () => {
     const trades = [trade(0, 0, 1), trade(60, 0, -1)];
     expect(findHabits(trades, everything).some((h) => h.id.startsWith("held"))).toBe(false);
+  });
+});
+
+describe("a part of the history", () => {
+  const within = (trades: Trade[], selection: Selection, id: string) =>
+    findHabits(trades, { ...everything, within: belongsTo(selection) }).find((h) => h.id === id)?.members;
+
+  it("knows about a loss in another symbol", () => {
+    const trades = [trade(0, 10, -5), trade(12, 10, 3, { symbol: "ETHUSDT" }), trade(60, 10, 4, { symbol: "ETHUSDT" })];
+    expect(within(trades, { symbol: "ETHUSDT" }, "after-loss")).toEqual([0]);
+  });
+
+  it("keeps the trades after a loss that a file with only one symbol would hide", () => {
+    const trades = sampleTrades();
+    const id = "after-loss";
+    const symbols = [...new Set(trades.map((t) => t.symbol))];
+    const count = (found: (number[] | undefined)[]) => found.reduce((sum, m) => sum + (m?.length ?? 0), 0);
+
+    expect(members(trades, id)).toHaveLength(99);
+    expect(count(symbols.map((symbol) => within(trades, { symbol }, id)))).toBe(99);
+    expect(count(symbols.map((symbol) => members(trades.filter(belongsTo({ symbol })), id)))).toBe(40);
+  });
+
+  it("knows the usual size from the time before", () => {
+    const before = Array.from({ length: 8 }, (_, i) => trade(i * 60, 10, 1));
+    const trades = [...before, trade(3 * 1440, 10, -1), trade(3 * 1440 + 60, 10, -1, { size: 2.5 })];
+    expect(within(trades, { from: "2026-01-08" }, "oversized")).toEqual([1]);
+  });
+
+  it("includes both days, and a trade on the day it was opened", () => {
+    const late = 16 * 60 - 1; // 23:59 on the first day
+    const trades = [trade(0, 10, 1), trade(late, 10, 1), trade(late + 1, 10, 1), trade(late + 1440, 10, 1), trade(late + 1441, 10, 1)];
+    const kept = (selection: Selection) => trades.flatMap((t, i) => (belongsTo(selection)(t) ? [i] : []));
+    expect(kept({ to: "2026-01-05" })).toEqual([0, 1]);
+    expect(kept({ from: "2026-01-06", to: "2026-01-06" })).toEqual([2, 3]);
+    expect(kept({ from: "2026-01-07" })).toEqual([4]);
+  });
+
+  it("adds up to the whole: every trade has the same habits in its part", () => {
+    const trades = sampleTrades();
+    const describeAll = (selection: Selection) => {
+      const part = trades.filter(belongsTo(selection));
+      return findHabits(trades, { ...everything, within: belongsTo(selection) }).flatMap((h) => h.members.map((m) => `${h.id} ${trades.indexOf(part[m]!)}`));
+    };
+    const parts = [...new Set(trades.map((t) => t.symbol))].flatMap((symbol) => [{ symbol, to: "2026-07-31" }, { symbol, from: "2026-08-01" }]);
+
+    expect(parts).toHaveLength(8);
+    expect(parts.flatMap(describeAll).sort()).toEqual(describeAll({}).sort());
   });
 });
 
