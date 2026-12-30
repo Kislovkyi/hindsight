@@ -109,7 +109,7 @@ describe("a part of the history", () => {
 describe("judge", () => {
   it("finds both habits that were built into the example, and nothing else that costs money", () => {
     const trades = sampleTrades();
-    const convincing = judge(trades.map((t) => t.net), findHabits(trades)).filter((h) => h.net < 0 && h.chance < 0.05);
+    const convincing = judge(trades.map((t) => t.net), findHabits(trades)).habits.filter((h) => h.net < 0 && h.chance < 0.05);
     expect(withoutEchoes(convincing).main.map((h) => h.id)).toEqual(["after-loss", "hours-21"]);
   });
 
@@ -118,7 +118,7 @@ describe("judge", () => {
     let accused = 0;
     for (let seed = 1; seed <= 300; seed++) {
       const trades = trader(kind, seed);
-      if (judge(trades.map((t) => t.net), findHabits(trades), { rounds: 200, seed }).some((h) => h.chance < 0.05)) accused++;
+      if (judge(trades.map((t) => t.net), findHabits(trades), { rounds: 200, seed }).habits.some((h) => h.chance < 0.05)) accused++;
     }
     expect(accused / 300).toBeLessThan(0.08); // 5% are expected
   }, 60_000);

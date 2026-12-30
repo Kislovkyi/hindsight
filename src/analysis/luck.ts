@@ -1,15 +1,26 @@
 import type { Habit } from "./habits.ts";
 
+/** A habit counts when luck produces something like it in fewer than one in twenty histories. */
+export const CONVINCING = 0.05;
+
 export type Judged = Habit & {
   count: number;
   net: number;
   average: number;
   winRate: number;
+  /** How far its average is from that of all other trades, in standard errors, in whatever direction. */
+  distance: number;
   /**
    * How often a history without any habits would show a slice this extreme somewhere, 0 to 1.
    * It accounts for having looked at many slices at once.
    */
   chance: number;
+};
+
+export type Judgement = {
+  habits: Judged[];
+  /** How far the most extreme slice of every shuffled history is from the rest, the smallest first. */
+  luck: number[];
 };
 
 /**
@@ -19,11 +30,11 @@ export type Judged = Habit & {
  * every shuffled history we note the most extreme slice, and a real one only counts if it beats
  * nearly all of those (Westfall and Young's "maxT" procedure).
  */
-export function judge(results: number[], habits: Habit[], { rounds = 2000, seed = 7 } = {}): Judged[] {
-  if (!habits.length) return [];
+export function judge(results: number[], habits: Habit[], { rounds = 2000, seed = 7 } = {}): Judgement {
+  if (!habits.length) return { habits: [], luck: [] };
   const totals = totalsOf(results); // shuffling does not change these
-  const observed = habits.map((h) => score(results, h.members, totals));
-  const beaten = habits.map(() => 0);
+  const observed = habits.map((h) => Math.abs(score(results, h.members, totals)));
+  const luck: number[] = [];
   const shuffled = [...results];
   const random = mulberry32(seed);
 
@@ -31,12 +42,11 @@ export function judge(results: number[], habits: Habit[], { rounds = 2000, seed 
     shuffle(shuffled, random);
     let extreme = 0;
     for (const habit of habits) extreme = Math.max(extreme, Math.abs(score(shuffled, habit.members, totals)));
-    observed.forEach((value, i) => {
-      if (extreme >= Math.abs(value)) beaten[i]!++;
-    });
+    luck.push(extreme);
   }
+  luck.sort((a, b) => a - b);
 
-  return habits.map((habit, i) => {
+  const judged = habits.map((habit, i) => {
     const net = sum(results, habit.members);
     const count = habit.members.length;
     return {
@@ -45,9 +55,29 @@ export function judge(results: number[], habits: Habit[], { rounds = 2000, seed 
       net,
       average: net / count,
       winRate: habit.members.filter((m) => results[m]! > 0).length / count,
-      chance: (beaten[i]! + 1) / (rounds + 1),
+      distance: observed[i]!,
+      chance: (reaching(luck, observed[i]!) + 1) / (rounds + 1),
     };
   });
+  return { habits: judged, luck };
+}
+
+/** How many of the shuffled histories have a slice at least this far from the rest. */
+export function reaching(luck: number[], distance: number): number {
+  let low = 0;
+  let high = luck.length;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (luck[middle]! < distance) low = middle + 1;
+    else high = middle;
+  }
+  return luck.length - low;
+}
+
+/** A habit that is further from the rest than this is convincing. */
+export function limit(luck: number[]): number {
+  const allowed = Math.max(0, Math.ceil(CONVINCING * (luck.length + 1)) - 2); // so many may reach it, see `chance`
+  return luck[luck.length - 1 - allowed] ?? 0;
 }
 
 type Totals = { sum: number; squares: number };
