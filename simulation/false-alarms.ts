@@ -15,7 +15,7 @@ const rounds = 500;
 const accuses = (trades: Trade[], seed: number, selection: Selection = {}) => {
   const within = belongsTo(selection);
   const results = trades.filter(within).map((t) => t.net);
-  return judge(results, findHabits(trades, { within }), { rounds, seed }).some((h) => h.chance < 0.05);
+  return judge(results, findHabits(trades, { within }), { rounds, seed }).habits.some((h) => h.chance < 0.05);
 };
 const row = (...cells: string[]) => cells[0]!.padEnd(40) + cells.slice(1).map((c) => c.padStart(16)).join("");
 

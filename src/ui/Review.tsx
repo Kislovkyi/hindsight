@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { FEWEST, findHabits } from "../analysis/habits.ts";
-import { judge, type Judged } from "../analysis/luck.ts";
+import { CONVINCING, judge, type Judged } from "../analysis/luck.ts";
 import { belongsTo, type Selection } from "../analysis/selection.ts";
 import { curve, summarize } from "../analysis/summary.ts";
 import { amount, currencyOf, percent } from "../format.ts";
@@ -10,9 +10,6 @@ import { HabitTable } from "./HabitTable.tsx";
 import { HourMap } from "./HourMap.tsx";
 import { Part } from "./Part.tsx";
 import { TradeTable } from "./TradeTable.tsx";
-
-/** A habit counts when luck produces something like it in fewer than one in twenty histories. */
-const CONVINCING = 0.05;
 
 type Props = {
   name: string;
@@ -33,7 +30,10 @@ export function Review({ name, sample, history, notes, shift, onShift, onClose }
   const enough = trades.length >= FEWEST;
 
   const summary = useMemo(() => summarize(trades), [trades]);
-  const judged = useMemo(() => (enough ? judge(trades.map((t) => t.net), findHabits(history, { within })) : []), [enough, trades, history, within]);
+  const { habits: judged } = useMemo(
+    () => judge(trades.map((t) => t.net), enough ? findHabits(history, { within }) : []),
+    [enough, trades, history, within],
+  );
   const costly = useMemo(() => withoutEchoes(judged.filter((h) => h.net < 0 && h.chance < CONVINCING)), [judged]);
   const rewarding = judged.filter((h) => h.net > 0 && h.chance < CONVINCING).sort((a, b) => b.net - a.net);
   const doubtful = judged.filter((h) => h.net < 0 && h.chance >= CONVINCING).sort((a, b) => a.net - b.net).slice(0, 6);
