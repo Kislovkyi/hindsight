@@ -50,7 +50,11 @@ To see how bad this gets, [a simulation](simulation/false-alarms.ts) invents peo
 
 5% is what it aims for. The last column is about people who are not content with that and look at each quarter on its own as well. `npm run simulate` repeats it.
 
-It gets there by shuffling. Your results are dealt out to your trades in random order, 2,000 times. That destroys every real pattern but keeps the number of trades, the distribution of wins and losses, and all the slices. For each shuffled history it notes the most extreme slice anywhere. A habit of yours only counts if it beats nearly all of those. In the literature this is the max-T procedure of Westfall and Young. The code is about fifty lines in [`luck.ts`](src/analysis/luck.ts).
+It gets there by shuffling. Your results are dealt out to your trades in random order, 2,000 times. That destroys every real pattern but keeps the number of trades, the distribution of wins and losses, and all the slices. For each shuffled history it notes the most extreme slice anywhere. A habit of yours only counts if it beats nearly all of those. In the literature this is the max-T procedure of Westfall and Young. The code is in [`luck.ts`](src/analysis/luck.ts).
+
+![A histogram of 2,000 shuffled histories. Most of their extreme slices are 1.5 to 3 standard errors from the rest. Two habits of the invented trader are at 4.8 and 5.3, a third slice at 2.6 is no further out than luck.](docs/images/luck.png)
+
+The page draws this for every history. The invented trader has two habits that luck does not reach. The 4th to 6th trade of a day looks like a third one: tested on its own, anything above 2 is called significant. Among 27 slices, luck gets that far all the time.
 
 **This was wrong at first.** The first version knew only the first row of that table, and there it was right. People who now and then take a bigger position were accused in 19% of all cases, because one variance for all trades makes a slice of big positions look extreme. Every slice has [a variance of its own](https://en.wikipedia.org/wiki/Welch%27s_t-test) now, and the tests know more kinds of people.
 
