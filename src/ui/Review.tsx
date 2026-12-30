@@ -8,6 +8,7 @@ import type { Trade } from "../trade.ts";
 import { Curve } from "./Curve.tsx";
 import { HabitTable } from "./HabitTable.tsx";
 import { HourMap } from "./HourMap.tsx";
+import { Luck } from "./Luck.tsx";
 import { Part } from "./Part.tsx";
 import { TradeTable } from "./TradeTable.tsx";
 
@@ -30,7 +31,7 @@ export function Review({ name, sample, history, notes, shift, onShift, onClose }
   const enough = trades.length >= FEWEST;
 
   const summary = useMemo(() => summarize(trades), [trades]);
-  const { habits: judged } = useMemo(
+  const { habits: judged, luck } = useMemo(
     () => judge(trades.map((t) => t.net), enough ? findHabits(history, { within }) : []),
     [enough, trades, history, within],
   );
@@ -159,6 +160,7 @@ export function Review({ name, sample, history, notes, shift, onShift, onClose }
               No habit stands out from chance. Either you trade the same way all the time, or there are not enough trades yet to tell. {trades.length < 200 && "A few hundred trades make a big difference."}
             </p>
           )}
+          {judged.length > 0 && <Luck luck={luck} habits={[...costly.main, ...doubtful.slice(0, 1)]} />}
         </section>
       )}
 

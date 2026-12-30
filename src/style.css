@@ -307,6 +307,60 @@ input[type="date"]:invalid {
   fill: var(--pencil);
 }
 
+.luck {
+  margin: 1.75rem 0 0;
+}
+.luck figcaption {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  margin-bottom: 0.75rem;
+}
+.luck .prose {
+  margin: 0;
+}
+.luck .reading {
+  min-height: 1.6rem;
+  margin-left: auto;
+  color: var(--faded);
+}
+.luck svg {
+  display: block;
+  touch-action: pan-y;
+}
+.bar-of-luck {
+  fill: color-mix(in oklab, var(--faded) 55%, var(--paper));
+}
+.limit {
+  stroke: var(--ink);
+  stroke-dasharray: 4 3;
+}
+.mark line {
+  stroke: var(--red);
+  stroke-width: 2;
+}
+.mark circle {
+  fill: var(--red);
+}
+.mark.doubtful line {
+  stroke: var(--faded);
+}
+.mark.doubtful circle {
+  fill: var(--paper);
+  stroke: var(--faded);
+  stroke-width: 2;
+}
+.label {
+  fill: var(--ink);
+  stroke: var(--paper); /* keeps it readable where it crosses a mark */
+  stroke-width: 5;
+  paint-order: stroke;
+  font-size: 0.9rem;
+}
+.label.doubtful {
+  fill: var(--faded);
+}
+
 .scroll {
   overflow-x: auto;
 }
