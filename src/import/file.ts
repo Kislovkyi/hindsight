@@ -1,4 +1,5 @@
 import { parseCsv } from "./csv.ts";
+import { isKrakenLedger, isKrakenTrades, readKraken } from "./kraken.ts";
 import { readMt5Report } from "./mt5.ts";
 import { guessMapping, missingFields, readTable, type Imported, type Mapping } from "./table.ts";
 
@@ -29,6 +30,15 @@ export function readText(text: string): ImportResult {
   const header = table[start];
   const rows = table.slice(start + 1);
   if (!header || !rows.length) return { kind: "failed", reason: "This file has no rows with trades in it." };
+
+  const names = header.map((name) => name.toLowerCase());
+  if (isKrakenLedger(names)) {
+    return { kind: "failed", reason: "This is the ledger of Kraken, which has no prices in it. Export the trades instead, they are in the same place." };
+  }
+  if (isKrakenTrades(names)) {
+    const result = readKraken(names, rows);
+    return result.trades.length ? { kind: "ready", ...result } : { kind: "failed", reason: `No closed trades found in this file. ${result.notes.join(" ")}`.trim() };
+  }
 
   const guess = guessMapping(header);
   if (missingFields(guess).length) return { kind: "needs-mapping", header, rows, guess };

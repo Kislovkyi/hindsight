@@ -1,6 +1,7 @@
+import { plural } from "../format.ts";
 import type { Fill, Trade } from "../trade.ts";
 import { dayOrder, decimalMark, parseNumber, parseTime, parseUnit } from "./csv.ts";
-import { tradesFromFills } from "./fills.ts";
+import { notesAbout, tradesFromFills } from "./fills.ts";
 
 /** What a column can mean. */
 export const FIELDS = {
@@ -87,7 +88,11 @@ export type Imported = { trades: Trade[]; notes: string[] };
 
 export function readTable(rows: string[][], mapping: Mapping): Imported {
   const isFills = mapping.time !== undefined && mapping.closedAt === undefined;
-  const { trades, notes, skipped, sureOfDates } = isFills ? readFills(rows, mapping) : readClosedTrades(rows, mapping);
+  return finish(isFills ? readFills(rows, mapping) : readClosedTrades(rows, mapping));
+}
+
+/** Says what could not be read, and what was read without being sure. */
+export function finish({ trades, notes, skipped, sureOfDates }: Rows): Imported {
   if (skipped) notes.push(`${plural(skipped, "row", "rows")} without a usable trade skipped.`);
   if (!sureOfDates) notes.push("Dates like 03/04/2026 were read as the 3rd of April, because nothing in the file says otherwise.");
   return { trades, notes };
@@ -100,7 +105,7 @@ const TIMES = ["time", "openedAt", "closedAt"] as const satisfies Field[];
  * How this file writes numbers and dates, and what a minus in front of a fee means. One cell can be
  * read in two ways, a whole column hardly ever.
  */
-function readerOf(rows: string[][], m: Mapping) {
+export function readerOf(rows: string[][], m: Mapping) {
   const column = (field: Field) => (m[field] === undefined ? [] : rows.map((row) => row[m[field]!] ?? ""));
   const mark = decimalMark(NUMBERS.flatMap(column));
   const dates = dayOrder(TIMES.flatMap(column));
@@ -122,7 +127,6 @@ function readerOf(rows: string[][], m: Mapping) {
 type Rows = Imported & { skipped: number; sureOfDates: boolean };
 
 function readFills(rows: string[][], m: Mapping): Rows {
-  const notes: string[] = [];
   const fills: Fill[] = [];
   let skipped = 0;
   let spot = false;
@@ -160,8 +164,7 @@ function readFills(rows: string[][], m: Mapping): Rows {
   }
 
   const { trades, stillOpen, openedBefore } = tradesFromFills(fills, { spot });
-  if (stillOpen) notes.push(`${plural(stillOpen, "position is", "positions are")} still open and not counted.`);
-  if (openedBefore) notes.push(`${plural(openedBefore, "fill closes a position", "fills close positions")} from before this file begins and cannot be counted.`);
+  const notes = notesAbout({ stillOpen, openedBefore });
   if (foreignFees.size) notes.push(`Fees paid in ${[...foreignFees].join(", ")} are not counted, because the file does not say what they were worth.`);
   return { trades, notes, skipped, sureOfDates: reader.sureOfDates };
 }
@@ -219,5 +222,3 @@ function readPositionSide(raw: string): Trade["side"] | null {
 }
 
 const opposite = (side: Trade["side"]) => (side === "long" ? "short" : "long");
-
-export const plural = (n: number, one: string, many: string) => `${n.toLocaleString("en")} ${n === 1 ? one : many}`;

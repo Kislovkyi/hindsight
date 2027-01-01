@@ -25,4 +25,6 @@ export type Fill = {
   fee: number;
   /** Profit the exchange booked for this fill, before fees, if it says so. */
   realized?: number;
+  /** The exchange says that this fill closes a position, without saying what it brought. */
+  closing?: boolean;
 };
