@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { extent, thin, type Point } from "../analysis/summary.ts";
-import { amount } from "../format.ts";
+import { decimal } from "../format.ts";
 import { useWidth } from "./useWidth.ts";
 
 type Props = { actual: Point[]; without: Point[] | null; money: (value: number) => string };
@@ -19,9 +19,9 @@ export function Curve({ actual, without, money }: Props) {
   const x = (time: number) => PAD.left + ((time - from) / (to - from || 1)) * (width - PAD.left - PAD.right);
 
   // the mouse moves much more often than the curve changes
-  const { ticks, y, lines } = useMemo(() => {
+  const { ticks, digits, y, lines } = useMemo(() => {
     const [a, b] = [extent(actual), extent(without ?? [])];
-    const ticks = niceTicks(Math.min(0, a.low, b.low), Math.max(0, a.high, b.high));
+    const { ticks, digits } = niceTicks(Math.min(0, a.low, b.low), Math.max(0, a.high, b.high));
     const low = ticks[0]!;
     const high = ticks[ticks.length - 1]!;
     const y = (value: number) => PAD.top + ((high - value) / (high - low || 1)) * (HEIGHT - PAD.top - PAD.bottom);
@@ -30,7 +30,7 @@ export function Curve({ actual, without, money }: Props) {
       const enough = points.length > 4 * columns ? thin(points, (time) => Math.floor(x(time) * COLUMNS_PER_PIXEL)) : points;
       return enough.map((p, i) => `${i ? "L" : "M"}${x(p.time).toFixed(1)} ${y(p.value).toFixed(1)}`).join("");
     };
-    return { ticks, y, lines: { actual: path(actual), without: without && path(without) } };
+    return { ticks, digits, y, lines: { actual: path(actual), without: without && path(without) } };
   }, [actual, without, width]);
   const months = useMemo(() => monthStarts(from, to), [from, to]);
 
@@ -60,7 +60,7 @@ export function Curve({ actual, without, money }: Props) {
             <g key={t}>
               <line className={t === 0 ? "zero" : "rule"} x1={PAD.left} x2={width - PAD.right} y1={y(t)} y2={y(t)} />
               <text className="axis" x={PAD.left - 10} y={y(t)} dy="0.32em" textAnchor="end">
-                {amount(t)}
+                {t === 0 ? "0" : decimal(t, digits)}
               </text>
             </g>
           ))}
@@ -84,13 +84,16 @@ export function Curve({ actual, without, money }: Props) {
   );
 }
 
-function niceTicks(low: number, high: number): number[] {
+/** Round steps, and how many digits after the point it takes to write them. */
+export function niceTicks(low: number, high: number): { ticks: number[]; digits: number } {
   const rough = (high - low || 1) / 5;
   const power = 10 ** Math.floor(Math.log10(rough));
-  const step = [1, 2, 2.5, 5, 10].map((m) => m * power).find((s) => s >= rough)!;
+  const factor = [1, 2, 2.5, 5, 10].find((m) => m * power >= rough)!;
+  const step = factor * power;
   const ticks: number[] = [];
   for (let t = Math.floor(low / step); t * step < high + step; t++) ticks.push(t * step);
-  return ticks;
+  const digits = Math.max(0, (factor === 2.5 ? 1 : 0) - Math.floor(Math.log10(step)));
+  return { ticks, digits };
 }
 
 function monthStarts(from: number, to: number): number[] {

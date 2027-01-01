@@ -1,15 +1,16 @@
 import { useMemo, useState } from "react";
+import { currencyOf, pools } from "../analysis/currency.ts";
 import { FEWEST, findHabits } from "../analysis/habits.ts";
 import { CONVINCING, judge, type Judged } from "../analysis/luck.ts";
 import { belongsTo, type Selection } from "../analysis/selection.ts";
 import { curve, summarize } from "../analysis/summary.ts";
-import { amount, currencyOf, percent } from "../format.ts";
+import { amounts, percent, plural } from "../format.ts";
 import type { Trade } from "../trade.ts";
 import { Curve } from "./Curve.tsx";
 import { HabitTable } from "./HabitTable.tsx";
 import { HourMap } from "./HourMap.tsx";
 import { Luck } from "./Luck.tsx";
-import { Part } from "./Part.tsx";
+import { nameOf, Part } from "./Part.tsx";
 import { TradeTable } from "./TradeTable.tsx";
 
 type Props = {
@@ -24,10 +25,12 @@ type Props = {
 };
 
 export function Review({ name, sample, history, notes, shift, onShift, onClose }: Props) {
-  const [selection, setSelection] = useState<Selection>({});
+  const currencies = useMemo(() => pools(history), [history]);
+  const everything: Selection = currencies.length > 1 ? { pool: currencies[0]![0] } : {};
+  const [selection, setSelection] = useState(everything);
   const within = useMemo(() => belongsTo(selection), [selection]);
   const trades = useMemo(() => history.filter(within), [history, within]);
-  const whole = trades.length === history.length;
+  const whole = trades.length === currencies[0]![1] && selection.pool === everything.pool;
   const enough = trades.length >= FEWEST;
 
   const summary = useMemo(() => summarize(trades), [trades]);
@@ -50,6 +53,7 @@ export function Review({ name, sample, history, notes, shift, onShift, onClose }
   const out = useMemo(() => new Set(judged.filter((h) => dropped.has(h.id)).flatMap((h) => h.members)), [judged, dropped]);
   const without = trades.reduce((sum, t, i) => (out.has(i) ? sum : sum + t.net), 0);
   const unit = currencyOf(trades);
+  const amount = useMemo(() => amounts(trades), [trades]);
   const money = (value: number) => `${amount(value, { sign: true })}${unit && ` ${unit}`}`;
 
   const head = (
@@ -74,6 +78,7 @@ export function Review({ name, sample, history, notes, shift, onShift, onClose }
 
       <Part
         history={history}
+        currencies={currencies}
         selection={selection}
         onChange={(next) => {
           setSelection(next);
@@ -122,6 +127,13 @@ export function Review({ name, sample, history, notes, shift, onShift, onClose }
         )}
       </section>
 
+      {currencies.length > 1 && (
+        <p className="prose">
+          {elsewhere(currencies.filter(([pool]) => pool !== selection.pool))} not in here, because different currencies cannot be added up. You can look at
+          them on their own.
+        </p>
+      )}
+
       <Curve actual={curve(trades)} without={dropped.size ? curve(trades, (i) => !out.has(i)) : null} money={money} />
 
       <p className="prose">
@@ -145,13 +157,13 @@ export function Review({ name, sample, history, notes, shift, onShift, onClose }
                 These are too consistent to be bad luck. Out of 2,000 histories with your results in random order, fewer than one in twenty has a slice that
                 stands out this much. Skipping them would have helped then. It is a good bet for next time, not a promise.
               </p>
-              <HabitTable habits={costly.main} selected={dropped} onToggle={toggle} />
+              <HabitTable amount={amount} habits={costly.main} selected={dropped} onToggle={toggle} />
               {costly.echoes.length > 0 && (
                 <details>
                   <summary>
                     {costly.echoes.length === 1 ? "One more says" : `${costly.echoes.length} more say`} nearly the same about the same trades
                   </summary>
-                  <HabitTable habits={costly.echoes} selected={dropped} onToggle={toggle} />
+                  <HabitTable amount={amount} habits={costly.echoes} selected={dropped} onToggle={toggle} />
                 </details>
               )}
             </>
@@ -167,7 +179,7 @@ export function Review({ name, sample, history, notes, shift, onShift, onClose }
       {rewarding.length > 0 && (
         <section>
           <h2>What works for you</h2>
-          <HabitTable habits={rewarding} />
+          <HabitTable amount={amount} habits={rewarding} />
         </section>
       )}
 
@@ -175,18 +187,18 @@ export function Review({ name, sample, history, notes, shift, onShift, onClose }
         <section>
           <h2>What only looks bad</h2>
           <p className="prose">These lost money too, but luck alone often looks like this. Do not change anything because of them.</p>
-          <HabitTable habits={doubtful} selected={dropped} onToggle={toggle} />
+          <HabitTable amount={amount} habits={doubtful} selected={dropped} onToggle={toggle} />
         </section>
       )}
 
       <section>
         <h2>Day and hour</h2>
-        <HourMap trades={trades} />
+        <HourMap trades={trades} unit={unit} />
       </section>
 
       <section>
         <h2>All trades</h2>
-        <TradeTable trades={trades} dropped={out} />
+        <TradeTable amount={amount} trades={trades} dropped={out} />
       </section>
     </main>
   );
@@ -210,4 +222,13 @@ export function withoutEchoes(habits: Judged[]): { main: Judged[]; echoes: Judge
     }
   }
   return { main, echoes };
+}
+
+/** "31 trades with a result in BTC and 4 in EUR are" */
+function elsewhere(others: [pool: string, count: number][]): string {
+  const [[pool, count], ...more] = others as [[string, number], ...[string, number][]];
+  const first = `${plural(count, "trade", "trades")} with a result in ${nameOf(pool)}`;
+  const rest = more.map(([pool, count]) => `${count.toLocaleString("en")} in ${nameOf(pool)}`);
+  const all = new Intl.ListFormat("en-GB").format([first, ...rest]);
+  return `${all} ${count === 1 && !more.length ? "is" : "are"}`;
 }
