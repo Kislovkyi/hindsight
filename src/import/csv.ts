@@ -110,11 +110,12 @@ export function parseTime(raw: string, order: DayOrder = dayOrder([raw]).order):
   // seconds, milliseconds or microseconds since 1970
   if (/^\d{10}(\d{3}){0,2}$/.test(s)) return new Date(Number(s.slice(0, 13).padEnd(13, "0")));
 
-  const clock = /(\d{1,2}):(\d{2})(?::(\d{2}))?(?:[.,]\d+)?\s*([ap]m)?\s*(?:([+-])(\d{2}):?(\d{2}))?/i.exec(s);
+  const clock = /(\d{1,2}):(\d{2})(?::(\d{2})(?:[.,](\d+))?)?\s*([ap]m)?\s*(?:([+-])(\d{2}):?(\d{2}))?/i.exec(s);
   let hour = Number(clock?.[1] ?? 0);
-  if (clock?.[4]) hour = (hour % 12) + (/pm/i.test(clock[4]) ? 12 : 0);
-  const offset = clock?.[5] ? (Number(clock[6]) * 60 + Number(clock[7])) * (clock[5] === "-" ? -1 : 1) : 0;
-  const time = [hour, Number(clock?.[2] ?? 0) - offset, Number(clock?.[3] ?? 0)] as const;
+  if (clock?.[5]) hour = (hour % 12) + (/pm/i.test(clock[5]) ? 12 : 0);
+  const offset = clock?.[6] ? (Number(clock[7]) * 60 + Number(clock[8])) * (clock[6] === "-" ? -1 : 1) : 0;
+  const milliseconds = Number((clock?.[4] ?? "").slice(0, 3).padEnd(3, "0"));
+  const time = [hour, Number(clock?.[2] ?? 0) - offset, Number(clock?.[3] ?? 0), milliseconds] as const;
 
   const iso = /^(\d{4})[-./](\d{1,2})[-./](\d{1,2})(?!\d)/.exec(s);
   if (iso) return utc(iso[1]!, Number(iso[2]), Number(iso[3]), time);
@@ -135,9 +136,9 @@ export function parseTime(raw: string, order: DayOrder = dayOrder([raw]).order):
   return null;
 }
 
-function utc(year: string, month: number, day: number, [h, min, s]: readonly [number, number, number]): Date | null {
+function utc(year: string, month: number, day: number, [h, min, s, ms]: readonly [number, number, number, number]): Date | null {
   const y = Number(year.length === 2 ? `20${year}` : year);
-  const date = new Date(Date.UTC(y, month - 1, day, h, min, s));
+  const date = new Date(Date.UTC(y, month - 1, day, h, min, s, ms));
   // the 31st of February would quietly become the 3rd of March
   const exists = month >= 1 && month <= 12 && day >= 1 && day <= new Date(Date.UTC(y, month, 0)).getUTCDate();
   return exists && !Number.isNaN(date.getTime()) ? date : null;
