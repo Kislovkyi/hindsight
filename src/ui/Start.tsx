@@ -63,7 +63,7 @@ export function Start({ error, onFile, onSample }: { error: string | null; onFil
       <dl className="facts">
         <div>
           <dt>What it reads</dt>
-          <dd>The HTML report of MetaTrader 5, trade exports from Binance and closed P&amp;L from Bybit. Any other CSV works too, you just say which column is which.</dd>
+          <dd>The HTML report of MetaTrader 5, trades from Binance and Kraken, and closed P&amp;L from Bybit. Any other CSV works too, you just say which column is which.</dd>
         </div>
         <div>
           <dt>Where your file goes</dt>
