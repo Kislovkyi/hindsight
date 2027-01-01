@@ -1,11 +1,11 @@
 import { useMemo, useState } from "react";
-import { amount, duration, moment, price } from "../format.ts";
+import { duration, moment, price, type Amount } from "../format.ts";
 import type { Trade } from "../trade.ts";
 
 type Key = "closedAt" | "net" | "held";
 const PAGE = 25;
 
-export function TradeTable({ trades, dropped }: { trades: Trade[]; dropped: Set<number> }) {
+export function TradeTable({ trades, dropped, amount }: { trades: Trade[]; dropped: Set<number>; amount: Amount }) {
   const [sort, setSort] = useState<{ key: Key; up: boolean }>({ key: "closedAt", up: false });
   const [shown, setShown] = useState(PAGE);
 

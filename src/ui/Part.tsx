@@ -1,21 +1,37 @@
 import { useEffect, useMemo, useRef } from "react";
+import { poolOf } from "../analysis/currency.ts";
 import { dayOf, type Selection } from "../analysis/selection.ts";
 import type { Trade } from "../trade.ts";
 
-type Props = { history: Trade[]; selection: Selection; onChange: (selection: Selection) => void };
+type Props = { history: Trade[]; currencies: [pool: string, count: number][]; selection: Selection; onChange: (selection: Selection) => void };
 
-/** One symbol or a few months instead of the whole history. */
-export function Part({ history, selection, onChange }: Props) {
+/** What a pool of results is called in a sentence. */
+export const nameOf = (pool: string) => (pool === "USD" ? "dollars" : pool || "an unknown currency");
+
+/** One symbol or a few months instead of the whole history, and one currency if there are several. */
+export function Part({ history, currencies, selection, onChange }: Props) {
+  const { pool, symbol, from, to } = selection;
   const { symbols, first, last } = useMemo(() => {
     const counts = new Map<string, number>();
-    for (const t of history) counts.set(t.symbol, (counts.get(t.symbol) ?? 0) + 1);
+    for (const t of history) if (pool === undefined || poolOf(t) === pool) counts.set(t.symbol, (counts.get(t.symbol) ?? 0) + 1);
     const days = history.map((t) => dayOf(t.openedAt)).sort();
     return { symbols: [...counts].sort((a, b) => b[1] - a[1]), first: days[0]!, last: days[days.length - 1]! };
-  }, [history]);
-  const { symbol, from, to } = selection;
+  }, [history, pool]);
 
   return (
     <div className="part" role="group" aria-label="What to look at">
+      {currencies.length > 1 && (
+        <label>
+          <span>Results in</span>
+          <select value={pool} onChange={(e) => onChange({ from, to, pool: e.target.value })}>
+            {currencies.map(([name, count]) => (
+              <option key={name} value={name}>
+                {nameOf(name)} ({count.toLocaleString("en")})
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       {symbols.length > 1 && (
         <label>
           <span>Look at</span>
@@ -37,7 +53,7 @@ export function Part({ history, selection, onChange }: Props) {
         <span>to</span>
         <Day value={to ?? last} min={from ?? first} max={last} onChange={(day) => onChange({ ...selection, to: day === last ? undefined : day })} />
       </label>
-      <button type="button" className="link" disabled={!symbol && !from && !to} onClick={() => onChange({})}>
+      <button type="button" className="link" disabled={!symbol && !from && !to} onClick={() => onChange({ pool })}>
         Everything
       </button>
     </div>

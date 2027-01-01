@@ -1,25 +1,32 @@
 import type { Trade } from "./trade.ts";
 
-/** Quote currency shared by all symbols, or an empty string if they differ or it is unclear. */
-export function currencyOf(trades: Trade[]): string {
-  for (const unit of ["USDT", "USDC", "FDUSD", "BUSD"]) {
-    if (trades.every((t) => t.symbol.endsWith(unit))) return unit;
-  }
-  return "";
+export type Amount = (value: number, options?: { sign?: boolean }) => string;
+
+/**
+ * Writes the results of these trades. Two digits after the point are right for dollars, but a good trade can
+ * bring 0.0042 bitcoins, and then every result would be 0.00.
+ */
+export function amounts(trades: Trade[]): Amount {
+  const typical = trades.reduce((sum, t) => sum + Math.abs(t.net), 0) / trades.length;
+  const small = typical > 0 && typical < 0.1 ? Math.min(8, 2 - Math.floor(Math.log10(typical))) : 2;
+  return (value, { sign = false } = {}) => {
+    const size = Math.abs(value);
+    return (sign && value > 0 ? "+" : "") + decimal(value, size >= 100 || size === 0 ? 0 : small);
+  };
 }
 
-export function amount(value: number, { sign = false } = {}): string {
-  const size = Math.abs(value);
-  const digits = size >= 100 || size === 0 ? 0 : 2;
-  const text = size.toLocaleString("en", { minimumFractionDigits: digits, maximumFractionDigits: digits });
-  if (value < 0 && Number(size.toFixed(digits)) > 0) return `−${text}`;
-  return sign && value > 0 ? `+${text}` : text;
+/** A number with exactly this many digits after the point. What rounds to zero has no sign. */
+export function decimal(value: number, digits: number): string {
+  const text = Math.abs(value).toLocaleString("en", { minimumFractionDigits: digits, maximumFractionDigits: digits });
+  return value < 0 && /[1-9]/.test(text) ? `−${text}` : text;
 }
 
 export const percent = (share: number) => `${Math.round(share * 100)}%`;
 
 export function price(value: number): string {
   if (!value) return "";
+  // 0.00001234 with six digits would be 0.000012, and nobody could see why a trade won
+  if (value < 0.01) return value.toLocaleString("en", { maximumSignificantDigits: 4 });
   return value.toLocaleString("en", { maximumFractionDigits: value >= 1000 ? 1 : value >= 1 ? 3 : 6 });
 }
 

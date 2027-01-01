@@ -1,9 +1,9 @@
 import type { Judged } from "../analysis/luck.ts";
-import { amount, percent } from "../format.ts";
+import { percent, type Amount } from "../format.ts";
 
-type Props = { habits: Judged[]; selected?: Set<string>; onToggle?: (id: string) => void };
+type Props = { habits: Judged[]; amount: Amount; selected?: Set<string>; onToggle?: (id: string) => void };
 
-export function HabitTable({ habits, selected, onToggle }: Props) {
+export function HabitTable({ habits, amount, selected, onToggle }: Props) {
   return (
     <div className="scroll">
       <table className="ledger habits">
