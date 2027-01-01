@@ -33,3 +33,5 @@ export function duration(ms: number): string {
   if (minutes < 48 * 60) return `${(minutes / 60).toFixed(1)} h`;
   return `${Math.round(minutes / 1440)} days`;
 }
+
+export const plural = (n: number, one: string, many: string) => `${n.toLocaleString("en")} ${n === 1 ? one : many}`;
