@@ -77,6 +77,7 @@ A few things that took more thought than expected:
 - **A file can begin in the middle of a position.** If its closing fill is taken for the start of a new trade, everything after it is turned around, and every win is a loss. The profit that the exchange has booked for it gives it away.
 - **Kraken writes every fee in money, even one that it took in coins.** Who buys 1 BTC then has 0.996 and can never sell the rest. [`kraken.ts`](src/import/kraken.ts) takes what the fees explain for sold, or the next trade would be added to one that is long over.
 - **`1,234` can be two numbers and `03/04/2026` two days.** A single cell does not say which, but the rest of its column nearly always does. If not even that helps, the app says how it read them. See [`csv.ts`](src/import/csv.ts).
+- **Currencies cannot be added up.** A loss of 0.01 BTC looks like nothing next to a gain of 100 EUR. Without exchange rates there is no common sum, so a report is about one currency at a time and says which trades are not in it. Stablecoins count as dollars. See [`currency.ts`](src/analysis/currency.ts).
 - **MetaTrader translates its reports.** Column names depend on the language of the terminal, so [`mt5.ts`](src/import/mt5.ts) recognises rows by their shape instead.
 - **Two findings can be the same trades.** Whoever jumps back in after a loss often does it with double size. The app shows the costlier one and folds the other away, so nothing is counted twice.
 
