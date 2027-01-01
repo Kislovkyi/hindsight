@@ -128,5 +128,6 @@ function close(fill: Fill, p: Position): Trade {
     exit,
     costs: p.fees,
     net: gross - p.fees,
+    currency: fill.currency,
   };
 }

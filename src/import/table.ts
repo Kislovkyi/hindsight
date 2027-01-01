@@ -2,6 +2,7 @@ import { plural } from "../format.ts";
 import type { Fill, Trade } from "../trade.ts";
 import { dayOrder, decimalMark, parseNumber, parseTime, parseUnit } from "./csv.ts";
 import { notesAbout, tradesFromFills } from "./fills.ts";
+import { splitPair } from "./pairs.ts";
 
 /** What a column can mean. */
 export const FIELDS = {
@@ -160,7 +161,8 @@ function readFills(rows: string[][], m: Mapping): Rows {
       fee = 0;
     }
 
-    fills.push({ time, symbol, side, price, quantity, fee, realized: m.gross === undefined ? undefined : (number("gross") ?? undefined) });
+    const realized = m.gross === undefined ? undefined : (number("gross") ?? undefined);
+    fills.push({ time, symbol, side, price, quantity, fee, realized, currency: splitPair(symbol)[1] });
   }
 
   const { trades, stillOpen, openedBefore } = tradesFromFills(fills, { spot });
