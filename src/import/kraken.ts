@@ -1,5 +1,6 @@
 import type { Fill, Trade } from "../trade.ts";
 import { notesAbout, tradesFromFills } from "./fills.ts";
+import { splitPair } from "./pairs.ts";
 import { finish, readerOf, type Imported } from "./table.ts";
 
 /**
@@ -36,7 +37,8 @@ export function readKraken(header: string[], rows: string[][]): Imported {
     }
     const closing = (row[column("misc") ?? -1] ?? "").split(",").includes("closing");
     const borrowed = closing || Number(row[column("margin") ?? -1] || 0) !== 0;
-    (borrowed ? margin : spot).push({ time, symbol: readablePair(cell("symbol")), side, price, quantity, fee: cost("fee"), closing });
+    const [base, currency] = readablePair(cell("symbol"));
+    (borrowed ? margin : spot).push({ time, symbol: base + (currency ?? ""), side, price, quantity, fee: cost("fee"), closing, currency });
   }
 
   // coins that somebody owns and a margin position in the same pair have nothing to do with each other
@@ -51,15 +53,14 @@ export function readKraken(header: string[], rows: string[][]): Imported {
   return finish({ trades: [...owned.trades, ...borrowed.trades].sort(byClose), notes, skipped, sureOfDates: reader.sureOfDates });
 }
 
-const QUOTES = ["PYUSD", "RLUSD", "USDT", "USDC", "EURC", "USD", "EUR", "GBP", "CAD", "AUD", "CHF", "JPY", "AED", "DAI", "XBT", "ETH", "SOL", "DOT"];
-const SPLIT = new RegExp(`^(.+?)(${QUOTES.join("|")})$`);
-
 /**
  * "XXBTZUSD", "XBTUSD" and "XBT/USD" are all Bitcoin for dollars. The oldest codes have four letters, with an X
  * in front of a coin and a Z in front of a currency. Later ones do not, and the X in XTZ belongs to the name.
  */
-export function readablePair(pair: string): string {
-  const old = /^[XZ]([A-Z]{3})[XZ]([A-Z]{3})$/.exec(pair) ?? /^(USDT)Z(USD)$/.exec(pair) ?? SPLIT.exec(pair);
-  const codes = pair.includes("/") ? pair.split("/") : (old?.slice(1) ?? [pair]);
-  return codes.map((code) => (code === "XBT" ? "BTC" : code === "XDG" ? "DOGE" : code)).join("");
+export function readablePair(pair: string): [base: string, quote?: string] {
+  const old = /^[XZ]([A-Z]{3})[XZ]([A-Z]{3})$/.exec(pair) ?? /^(USDT)Z(USD)$/.exec(pair);
+  const [base, quote] = old ? old.slice(1) : pair.includes("/") ? pair.split("/") : splitPair(pair);
+  return [readable(base!), quote && readable(quote)];
 }
+
+const readable = (code: string) => (code === "XBT" ? "BTC" : code === "XDG" ? "DOGE" : code);

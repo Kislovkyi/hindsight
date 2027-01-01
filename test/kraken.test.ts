@@ -138,5 +138,5 @@ describe("readablePair", () => {
     ["CHZUSD", "CHZUSD"],
     ["AAPLx/USD", "AAPLxUSD"],
     ["SOMETHING", "SOMETHING"],
-  ])("reads %s as %s", (pair, readable) => expect(readablePair(pair)).toBe(readable));
+  ])("reads %s as %s", (pair, readable) => expect(readablePair(pair).join("")).toBe(readable));
 });

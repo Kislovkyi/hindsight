@@ -12,6 +12,8 @@ export type Trade = {
   costs: number;
   /** What was left after costs. */
   net: number;
+  /** What `costs` and `net` are paid in, if it is known. */
+  currency?: string;
 };
 
 /** One execution. Exchanges export these; trades have to be put together from them. */
@@ -27,4 +29,5 @@ export type Fill = {
   realized?: number;
   /** The exchange says that this fill closes a position, without saying what it brought. */
   closing?: boolean;
+  currency?: string;
 };
