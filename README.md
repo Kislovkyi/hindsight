@@ -29,6 +29,7 @@ Open `http://localhost:5173/#example` to look at an invented trader with two bad
 | MetaTrader 5 | History, right click, Report, HTML |
 | Binance | Trade history as CSV, spot or futures |
 | Bybit | Closed P&L as CSV |
+| Kraken | Trades as CSV, spot and margin. Not the ledger |
 | Anything else | A CSV with closed trades or with single buys and sells. The app asks what the columns mean. |
 
 ## Habit or bad luck?
@@ -74,6 +75,7 @@ A few things that took more thought than expected:
 
 - **Exchanges export fills, not trades.** One trade can be twelve partial fills, and a single sell can close a long and open a short. [`fills.ts`](src/import/fills.ts) puts them back together and splits the fee between the two.
 - **A file can begin in the middle of a position.** If its closing fill is taken for the start of a new trade, everything after it is turned around, and every win is a loss. The profit that the exchange has booked for it gives it away.
+- **Kraken writes every fee in money, even one that it took in coins.** Who buys 1 BTC then has 0.996 and can never sell the rest. [`kraken.ts`](src/import/kraken.ts) takes what the fees explain for sold, or the next trade would be added to one that is long over.
 - **`1,234` can be two numbers and `03/04/2026` two days.** A single cell does not say which, but the rest of its column nearly always does. If not even that helps, the app says how it read them. See [`csv.ts`](src/import/csv.ts).
 - **MetaTrader translates its reports.** Column names depend on the language of the terminal, so [`mt5.ts`](src/import/mt5.ts) recognises rows by their shape instead.
 - **Two findings can be the same trades.** Whoever jumps back in after a loss often does it with double size. The app shows the costlier one and folds the other away, so nothing is counted twice.
